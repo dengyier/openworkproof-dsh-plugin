@@ -11,7 +11,7 @@
 ```text
 插件: 0.1.0，尚未发布 npm
 DeepSeek Harness: 精确锁定 0.1.1-rc.2
-OpenWorkProof Core: 本地 1.3.0 候选
+OpenWorkProof Core: 本地 1.4.0 候选
 customer_adoption: not_evidenced
 deepseek_endorsement: not_evidenced
 ```

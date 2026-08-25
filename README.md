@@ -12,7 +12,7 @@ This repository is a local developer-preview candidate:
 ```text
 plugin: 0.1.0, not published to npm
 DeepSeek Harness: exactly 0.1.1-rc.2
-OpenWorkProof Core: local 1.3.0 candidate
+OpenWorkProof Core: local 1.4.0 candidate
 customer_adoption: not_evidenced
 deepseek_endorsement: not_evidenced
 ```
