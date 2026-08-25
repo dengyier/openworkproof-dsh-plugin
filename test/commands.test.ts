@@ -99,7 +99,7 @@ describe('OWP human commands', () => {
     expect(result).toMatchObject({ kind: 'success' })
     expect(result.text).toContain('/private/case.delivery')
     expect(result.text).toContain(EXPORT_DIGEST)
-    expect(result.text).toContain('owp dsh-case verify')
+    expect(result.text).toContain('owp delivery-case verify')
   })
 
   it('renders evidence gaps without upgrading UNKNOWN to verified', async () => {
