@@ -1,0 +1,251 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createInterface, type Interface } from 'node:readline'
+
+import type { OwpPluginConfig } from './config.js'
+
+const MAX_LINE_BYTES = 1_048_576
+const EXPECTED = {
+  bridgeVersion: '0.1.0',
+  openworkproofVersion: '1.3.0',
+  hostVersion: '0.1.1-rc.2',
+} as const
+
+export interface BridgeReady {
+  readonly bridgeVersion: typeof EXPECTED.bridgeVersion
+  readonly openworkproofVersion: typeof EXPECTED.openworkproofVersion
+  readonly hostVersion: typeof EXPECTED.hostVersion
+}
+
+interface PendingRequest {
+  readonly resolve: (value: unknown) => void
+  readonly reject: (error: Error) => void
+  readonly timeout: NodeJS.Timeout
+  readonly sequence: number
+  readonly responseType: string
+}
+
+const RESPONSE_TYPE: Readonly<Record<string, string>> = {
+  hello: 'ready',
+  case_open: 'case_status',
+  authorization_check: 'authorization_result',
+  observation_commit: 'observation_result',
+  action_execute: 'action_result',
+  verify_request: 'verify_result',
+  acceptance_draft: 'acceptance_draft_result',
+  export_request: 'export_result',
+  shutdown: 'shutdown',
+}
+
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  const record = value as Record<string, unknown>
+  return `{${Object.keys(record)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+    .join(',')}}`
+}
+
+function timestamp(): string {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export class BridgeClient {
+  ready!: BridgeReady
+
+  private readonly child: ChildProcessWithoutNullStreams
+  private readonly lines: Interface
+  private readonly config: OwpPluginConfig
+  private readonly sessionId: string
+  private readonly pending = new Map<string, PendingRequest>()
+  private sequence = 0
+  private closed = false
+
+  private constructor(
+    config: OwpPluginConfig,
+    child: ChildProcessWithoutNullStreams,
+    lines: Interface,
+    sessionId: string,
+  ) {
+    this.config = config
+    this.child = child
+    this.lines = lines
+    this.sessionId = sessionId
+  }
+
+  static async start(config: OwpPluginConfig): Promise<BridgeClient> {
+    const child = spawn(config.bridgeCommand, [...config.bridgeArgs], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      shell: false,
+      env: { ...process.env },
+    })
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
+    const sessionId = `dsh-${randomUUID()}`
+    const client = new BridgeClient(config, child, lines, sessionId)
+    client.attach()
+    try {
+      const response = await client.call('hello', {
+        host: 'deepseek-harness',
+        host_version: EXPECTED.hostVersion,
+        adapter_version: '0.1.0',
+        bridge_protocol: '0.1',
+      })
+      client.ready = client.parseReady(response)
+      return client
+    } catch (error) {
+      client.failAll(
+        error instanceof Error ? error : new Error('OWP_BRIDGE_START_FAILED'),
+      )
+      client.terminate()
+      throw error
+    }
+  }
+
+  private attach(): void {
+    this.lines.on('line', (line) => this.onLine(line))
+    this.child.once('error', () =>
+      this.failAll(new Error('OWP_BRIDGE_PROCESS_ERROR')),
+    )
+    this.child.once('exit', () => {
+      if (!this.closed) this.failAll(new Error('OWP_BRIDGE_PROCESS_EXITED'))
+    })
+    this.child.stderr.on('data', (chunk: Buffer) => {
+      const redacted = chunk
+        .toString('utf8')
+        .replace(/\b[0-9a-f]{64}\b/gi, '[REDACTED_DIGEST]')
+        .replace(/(token|password|private[_ -]?key)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
+      process.stderr.write(redacted)
+    })
+  }
+
+  private parseReady(value: unknown): BridgeReady {
+    if (!isRecord(value) || value.message_type !== 'ready') {
+      throw new Error('OWP_BRIDGE_PROTOCOL_ERROR')
+    }
+    const payload = value.payload
+    if (
+      !isRecord(payload) ||
+      payload.status !== 'ready' ||
+      payload.bridge_version !== EXPECTED.bridgeVersion ||
+      payload.openworkproof_version !== EXPECTED.openworkproofVersion ||
+      payload.host_version !== EXPECTED.hostVersion
+    ) {
+      throw new Error('OWP_BRIDGE_VERSION_MISMATCH')
+    }
+    return EXPECTED
+  }
+
+  private onLine(line: string): void {
+    if (Buffer.byteLength(line, 'utf8') > MAX_LINE_BYTES) {
+      this.failAll(new Error('OWP_BRIDGE_PROTOCOL_ERROR'))
+      this.terminate()
+      return
+    }
+    let response: unknown
+    try {
+      response = JSON.parse(line)
+    } catch {
+      this.failAll(new Error('OWP_BRIDGE_PROTOCOL_ERROR'))
+      this.terminate()
+      return
+    }
+    if (!isRecord(response) || typeof response.request_id !== 'string') {
+      this.failAll(new Error('OWP_BRIDGE_PROTOCOL_ERROR'))
+      this.terminate()
+      return
+    }
+    const pending = this.pending.get(response.request_id)
+    if (!pending) {
+      this.failAll(new Error('OWP_BRIDGE_UNKNOWN_RESPONSE'))
+      this.terminate()
+      return
+    }
+    const keys = Object.keys(response).sort()
+    if (
+      keys.join(',') !==
+        'message_type,payload,request_id,schema_version,sequence,session_id,timestamp' ||
+      response.schema_version !== 'openworkproof-dsh-bridge/0.1' ||
+      response.session_id !== this.sessionId ||
+      response.sequence !== pending.sequence ||
+      response.message_type !== pending.responseType ||
+      !isRecord(response.payload)
+    ) {
+      this.failAll(new Error('OWP_BRIDGE_PROTOCOL_ERROR'))
+      this.terminate()
+      return
+    }
+    clearTimeout(pending.timeout)
+    this.pending.delete(response.request_id)
+    pending.resolve(response)
+  }
+
+  async call(messageType: string, payload: unknown): Promise<unknown> {
+    if (this.closed) throw new Error('OWP_BRIDGE_CLOSED')
+    const sequence = this.sequence++
+    const withoutId = {
+      schema_version: 'openworkproof-dsh-bridge/0.1',
+      session_id: this.sessionId,
+      message_type: messageType,
+      sequence,
+      timestamp: timestamp(),
+      payload,
+    }
+    const requestId = createHash('sha256')
+      .update(stableJson(withoutId))
+      .digest('hex')
+    const request = { ...withoutId, request_id: requestId }
+    const line = `${stableJson(request)}\n`
+    const responseType = RESPONSE_TYPE[messageType]
+    if (!responseType) throw new Error('OWP_BRIDGE_MESSAGE_UNSUPPORTED')
+    return await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.pending.delete(requestId)
+        reject(new Error('OWP_BRIDGE_TIMEOUT'))
+        this.terminate()
+      }, this.config.requestTimeoutMs)
+      this.pending.set(requestId, {
+        resolve,
+        reject,
+        timeout,
+        sequence,
+        responseType,
+      })
+      this.child.stdin.write(line, 'utf8', (error) => {
+        if (!error) return
+        clearTimeout(timeout)
+        this.pending.delete(requestId)
+        reject(new Error('OWP_BRIDGE_WRITE_FAILED'))
+      })
+    })
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return
+    try {
+      await this.call('shutdown', { reason: 'client_shutdown' })
+    } catch {
+      // Termination below is the fail-closed cleanup path.
+    }
+    this.closed = true
+    this.terminate()
+  }
+
+  private failAll(error: Error): void {
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timeout)
+      pending.reject(error)
+    }
+    this.pending.clear()
+  }
+
+  private terminate(): void {
+    this.lines.close()
+    this.child.stdin.destroy()
+    if (this.child.exitCode === null) this.child.kill('SIGTERM')
+  }
+}

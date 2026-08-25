@@ -1,5 +1,8 @@
 export { requiredCompatibilitySymbols } from './compatibility.js'
 export type { CompatibilityTypeProof } from './compatibility.js'
+export { BridgeClient } from './bridge-client.js'
+export { resolvePluginConfig } from './config.js'
+export type { OwpPluginConfig, OwpPluginConfigInput } from './config.js'
 
 export function createCompatibilityProbe() {
   return {

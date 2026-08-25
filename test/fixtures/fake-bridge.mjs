@@ -1,0 +1,34 @@
+import { createInterface } from 'node:readline'
+
+const mode = process.argv[2] ?? 'normal'
+const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
+
+lines.on('line', (line) => {
+  const request = JSON.parse(line)
+  if (mode === 'timeout') return
+  if (mode === 'malformed') {
+    process.stdout.write('not-json\n')
+    return
+  }
+  const response = {
+    schema_version: 'openworkproof-dsh-bridge/0.1',
+    request_id: request.request_id,
+    session_id: request.session_id,
+    message_type: request.message_type === 'shutdown' ? 'shutdown' : 'ready',
+    sequence: request.sequence,
+    timestamp: request.timestamp,
+    payload: {
+      status: request.message_type === 'shutdown' ? 'ok' : 'ready',
+      result_digest: null,
+      reason_code: null,
+      error_kind: null,
+      decision_token: null,
+      expires_at: null,
+      bridge_version: '0.1.0',
+      openworkproof_version: mode === 'wrong-version' ? '9.9.9' : '1.3.0',
+      host_version: '0.1.1-rc.2',
+    },
+  }
+  process.stdout.write(`${JSON.stringify(response)}\n`)
+  if (request.message_type === 'shutdown') process.exit(0)
+})
