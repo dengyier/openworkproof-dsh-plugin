@@ -1,0 +1,139 @@
+# OpenWorkProof｜DeepSeek Harness 可验证执行插件
+
+为 DeepSeek Harness 的代码变更增加事前授权、执行证据、独立复核与人工验收。
+
+[English](README.md) · [Core 协议](https://github.com/dengyier/OpenWorkProof)
+
+## 当前状态
+
+本仓库目前是本地开发者预览候选：
+
+```text
+插件: 0.1.0，尚未发布 npm
+DeepSeek Harness: 精确锁定 0.1.1-rc.2
+OpenWorkProof Core: 本地 1.3.0 候选
+customer_adoption: not_evidenced
+deepseek_endorsement: not_evidenced
+```
+
+本地预检已经证明：打包后的插件可装入全新精确版本 profile，Enforce 会阻断原生修改
+工具，OWP 闭合参数不会夹带任意执行控制，一次性真实 OWP 交付夹具能离线验证并拒绝
+篡改。这不等于外部复现、生产使用、客户采用或 DeepSeek 官方背书。
+
+## 为什么需要它
+
+Agent 说“代码改完了”，客户仍需要回答：谁授权、允许改哪些路径、用了哪些工具、补丁与
+测试是否属于同一次执行、独立验证者究竟检查了什么，以及谁最终接受或拒绝交付。
+
+OpenWorkProof 不让 Agent 更聪明，而是让 Agent 声称完成的工作可以被独立复核。
+
+## 两种模式
+
+### Audit
+
+Audit 是默认模式。它观察 Harness 工具链并由 Python bridge 签署
+`ObservationRecord`，不阻断原生工具，也绝不会把没有事前授权的动作事后升级为
+`ActionReceipt`。
+
+### Enforce
+
+Enforce 必须显式启用。它阻断原生 `write`、`edit` 和不受限 `bash`，只提供两个有后果
+的 OWP 工具：
+
+- `owp_apply_patch`：执行一次已授权、路径受限的补丁；
+- `owp_run_tests`：通过外部 Verifier 边界运行冻结测试 profile。
+
+异步授权之后还有单调最终 guard。令牌缺失、过期、错配或重放都会 fail closed。
+
+## 安装本地候选
+
+当前尚未发布 npm，请构建并安装精确 tarball：
+
+```bash
+pnpm install --frozen-lockfile
+pnpm test
+pnpm typecheck
+pnpm build
+pnpm pack --pack-destination dist
+
+dsh plugin --profile owp-preview add \
+  /absolute/path/openworkproof-dsh-plugin-0.1.0.tgz
+dsh --profile owp-preview --dump-config
+```
+
+默认 bundle 为 Audit。对已经准备好的私有 case 目录启用 Enforce：
+
+```bash
+export OWP_CASE_DIRECTORY=/absolute/path/to/private-case
+dsh --profile owp-preview \
+  --patch "$DSH_HOME/profiles/owp-preview/node_modules/@openworkproof/dsh-plugin/profiles/owp-verified.patch.yml"
+```
+
+case 目录不得包含 Manager、Verifier 或 Acceptor 私钥。通用 case 初始化、独立 Verifier
+服务和外部 Acceptor 流程仍由 V0.1 集成方准备。
+
+## 五分钟发布物预检
+
+```bash
+node scripts/live-preflight.mjs \
+  dist/openworkproof-dsh-plugin-0.1.0.tgz
+```
+
+脚本把打包产物安装进临时 `DSH_HOME`，检查实际 profile、打包后的策略与工具连接面，并
+运行真实的一次性 OWP 交付夹具。退出时删除临时 profile；不会发布包，也不访问远端服务。
+
+## 用户命令
+
+case 打开后提供：
+
+```text
+/owp-status
+/owp-evidence
+/owp-export
+```
+
+离线导出使用同一复核入口：
+
+```bash
+owp delivery-case verify /absolute/path/to/export
+```
+
+```text
+VERIFIED != ACCEPTED != PAID/SETTLED/LEGAL AUDIT/ADOPTION
+```
+
+Agent 没有验收签名入口。Manager 和 Acceptor 私钥始终留在 Harness 之外。
+
+## 数据、进程与网络
+
+插件启动本地 `owp dsh-bridge --stdio`，交换闭合 JSONL 消息，观察已声明的工具元数据与
+持久事件标识，并可能把签名 ObservationRecord 写入 case evidence root。一次性授权令牌
+只存在内存中。
+
+插件不采集隐藏推理、全量环境变量或冻结 case 之外的文件，不托管资金、不执行付款、
+不替人验收。DeepSeek Harness 和其他插件可能有各自的网络与遥测行为，需要分别审阅。
+
+## 卸载与证据保留
+
+```bash
+dsh plugin --profile owp-preview remove @openworkproof/dsh-plugin
+```
+
+卸载 profile 依赖不会删除 ledger、evidence root、session 事件、导出包或公钥。删除前应先
+按组织策略归档并验证需要保留的交付证据。
+
+## 兼容性与限制
+
+- 精确验证版本为 DeepSeek Harness `0.1.1-rc.2`；
+- V0.1 只支持单仓库、串行 `owp_apply_patch` / `owp_run_tests`；
+- Audit 不能证明工具管线之外的副作用；
+- 不同密钥不自动证明组织独立；
+- Codex、ChatGPT、Claude Code 是未来适配目标，不是当前支持；
+- 本地夹具不是任意仓库零配置生产初始化器。
+
+安全边界见 [SECURITY.md](SECURITY.md)，完整协议见 Core
+[集成文档](https://github.com/dengyier/OpenWorkProof/blob/main/docs/integrations/deepseek-harness.md)。
+
+## 许可证
+
+Apache-2.0，见 [LICENSE](LICENSE)。
