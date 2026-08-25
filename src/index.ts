@@ -1,9 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 
 import '@deepseek-ai/dsh-tools'
+import '@deepseek-ai/dsh-session'
 
 import { BridgeClient } from './bridge-client.js'
 import { resolvePluginConfig } from './config.js'
+import { EvidenceCorrelator } from './evidence.js'
 import { OwpPolicy, parseAuthorizationResponse } from './policy.js'
 import { createOwpTools } from './tools.js'
 
@@ -14,6 +16,7 @@ export { resolvePluginConfig } from './config.js'
 export type { OwpPluginConfig, OwpPluginConfigInput } from './config.js'
 export { OwpPolicy } from './policy.js'
 export { createOwpTools } from './tools.js'
+export { EvidenceCorrelator } from './evidence.js'
 
 export const inject = ['tools'] as const
 
@@ -57,6 +60,7 @@ export async function apply(
   const config = resolvePluginConfig(input)
   const bridge = await BridgeClient.start(config)
   const disposers: Array<() => unknown> = []
+  let correlator: EvidenceCorrelator | undefined
   try {
     if (config.caseDirectory !== undefined) {
       const response = await bridge.call('case_open', {
@@ -72,12 +76,27 @@ export async function apply(
             await bridge.call('authorization_check', request),
           ),
       })
+      correlator = new EvidenceCorrelator({
+        bridge,
+        caseId,
+        sessionId: bridge.sessionIdentifier,
+      })
       disposers.push(
         ctx.on('tools/pre-execute', async (exec, next) =>
           await policy.preExecute(exec, next),
         ),
       )
       disposers.push(ctx.tools.guard((exec) => policy.guard(exec)))
+      disposers.push(
+        ctx.on('tools/result', (exec, result) => {
+          correlator?.observeLive(exec, result)
+        }),
+      )
+      disposers.push(
+        ctx.on('session/event', (session, event) => {
+          correlator?.observeDurable(session, event)
+        }),
+      )
       for (const definition of createOwpTools(bridge, policy, caseId)) {
         disposers.push(ctx.tools.register(definition))
       }
@@ -88,6 +107,7 @@ export async function apply(
   }
   return async () => {
     for (const dispose of disposers.reverse()) dispose()
+    await correlator?.drain()
     await bridge.close()
   }
 }

@@ -1,0 +1,203 @@
+import type {
+  ToolExecution,
+  ToolExecutionResult,
+  ToolExecutionToken,
+} from '@deepseek-ai/dsh-tools'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { describe, expect, it } from 'vitest'
+
+import { EvidenceCorrelator } from '../src/evidence.js'
+
+const CASE_ID = 'c'.repeat(64)
+const RECEIPT_DIGEST = 'f'.repeat(64)
+const OBSERVATION_DIGEST = 'a'.repeat(64)
+
+class FakeBridge {
+  readonly calls: Array<{ messageType: string; payload: unknown }> = []
+
+  async call(messageType: string, payload: unknown): Promise<unknown> {
+    this.calls.push({ messageType, payload })
+    return {
+      message_type: 'observation_result',
+      payload: {
+        status: 'ok',
+        result_digest: OBSERVATION_DIGEST,
+      },
+    }
+  }
+}
+
+function execution(
+  callId = 'call-1',
+  options: { parent?: ToolExecutionToken; sessionId?: string } = {},
+): ToolExecution {
+  return Object.freeze({
+    callId,
+    rootCallId: callId,
+    name: 'owp_run_tests',
+    arguments: { test_profile_digest: 'e'.repeat(64) },
+    signal: new AbortController().signal,
+    token: Symbol(callId) as ToolExecutionToken,
+    parent: options.parent,
+    agent: { id: options.sessionId ?? 'session-1' },
+  }) as ToolExecution
+}
+
+function successResult(): ToolExecutionResult {
+  return Object.freeze({
+    isError: false,
+    value: {
+      status: 'ok',
+      result_digest: RECEIPT_DIGEST,
+      reason_code: null,
+      error_kind: null,
+    },
+    content: [{ type: 'text', text: 'verified result' }],
+  }) as ToolExecutionResult
+}
+
+function toolCallEvent(
+  seq: number,
+  callId = 'call-1',
+  name = 'owp_run_tests',
+): SessionEvent {
+  return {
+    type: 'tool/call',
+    seq,
+    time: 0,
+    data: {
+      turn: 1,
+      step: 1,
+      callId,
+      name,
+      arguments: JSON.stringify({ test_profile_digest: 'e'.repeat(64) }),
+    },
+  } as SessionEvent
+}
+
+function toolResultEvent(seq: number, callId = 'call-1'): SessionEvent {
+  return {
+    type: 'tool/result',
+    seq,
+    time: 1,
+    data: {
+      turn: 1,
+      step: 1,
+      message: {
+        id: 'message-1',
+        role: 'user',
+        source: { kind: 'tool', callId },
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: callId,
+            content: [{ type: 'text', text: 'verified result' }],
+          },
+        ],
+      },
+    },
+  } as SessionEvent
+}
+
+function session(id = 'session-1') {
+  return { id }
+}
+
+describe('EvidenceCorrelator', () => {
+  it('commits only after live result and durable call/result agree', async () => {
+    const bridge = new FakeBridge()
+    const correlator = new EvidenceCorrelator({
+      bridge,
+      caseId: CASE_ID,
+      clock: () => new Date('2026-08-26T00:00:00Z'),
+      nonce: () => 'b'.repeat(64),
+    })
+    const exec = execution()
+
+    correlator.observeLive(exec, successResult())
+    correlator.observeDurable(session(), toolCallEvent(10))
+    correlator.observeDurable(session(), toolResultEvent(11))
+
+    await expect(correlator.flush('call-1')).resolves.toEqual({
+      status: 'CORRELATED',
+      receiptDigest: RECEIPT_DIGEST,
+      observationDigest: OBSERVATION_DIGEST,
+      gapCodes: [],
+    })
+    expect(bridge.calls).toHaveLength(1)
+    expect(bridge.calls[0]).toMatchObject({
+      messageType: 'observation_commit',
+      payload: {
+        case_id: CASE_ID,
+        observation: {
+          authorization_status: 'authorized',
+          durable_call_sequence: 10,
+          durable_result_sequence: 11,
+          receipt_digest: RECEIPT_DIGEST,
+          evidence_gap_codes: [],
+        },
+      },
+    })
+  })
+
+  it.each(['missing', 'duplicate', 'reordered', 'substituted'] as const)(
+    '%s durable evidence remains UNKNOWN and never gains a receipt claim',
+    async (kind) => {
+      const bridge = new FakeBridge()
+      const correlator = new EvidenceCorrelator({
+        bridge,
+        caseId: CASE_ID,
+        clock: () => new Date('2026-08-26T00:00:00Z'),
+        nonce: () => 'b'.repeat(64),
+      })
+      const exec = execution()
+      correlator.observeLive(exec, successResult())
+      if (kind === 'missing') {
+        correlator.observeDurable(session(), toolCallEvent(10))
+      } else if (kind === 'duplicate') {
+        correlator.observeDurable(session(), toolCallEvent(10))
+        correlator.observeDurable(session(), toolCallEvent(10))
+        correlator.observeDurable(session(), toolResultEvent(11))
+      } else if (kind === 'reordered') {
+        correlator.observeDurable(session(), toolResultEvent(9))
+        correlator.observeDurable(session(), toolCallEvent(10))
+      } else {
+        correlator.observeDurable(session(), toolCallEvent(10))
+        correlator.observeDurable(session(), toolResultEvent(11, 'call-2'))
+      }
+
+      const result = await correlator.flush('call-1')
+      expect(result.status).toBe('UNKNOWN')
+      expect(result.receiptDigest).toBeUndefined()
+      expect(result.gapCodes.length).toBeGreaterThan(0)
+      const observation = (
+        bridge.calls[0].payload as {
+          observation: { receipt_digest: string | null }
+        }
+      ).observation
+      expect(observation.receipt_digest).toBeNull()
+    },
+  )
+
+  it('fails closed on wrong session, nested call, and parallel in-flight call', async () => {
+    const bridge = new FakeBridge()
+    const correlator = new EvidenceCorrelator({
+      bridge,
+      caseId: CASE_ID,
+      clock: () => new Date('2026-08-26T00:00:00Z'),
+      nonce: () => 'b'.repeat(64),
+    })
+    const first = execution('call-1', {
+      parent: Symbol('parent') as ToolExecutionToken,
+    })
+    correlator.observeLive(first, successResult())
+    correlator.observeDurable(session('wrong-session'), toolCallEvent(10))
+    correlator.observeLive(execution('call-2'), successResult())
+
+    const result = await correlator.flush('call-1')
+    expect(result.status).toBe('UNKNOWN')
+    expect(result.receiptDigest).toBeUndefined()
+    expect(result.gapCodes).toContain('OUT_OF_BAND_EXECUTION')
+    expect(result.gapCodes).toContain('EVENT_SEQUENCE_CONFLICT')
+  })
+})

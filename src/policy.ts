@@ -49,18 +49,20 @@ function stableJson(value: unknown): string {
     .join(',')}}`
 }
 
+export function canonicalDigest(value: unknown): string {
+  return createHash('sha256').update(stableJson(value)).digest('hex')
+}
+
 export function executionIdentity(
   exec: Readonly<ToolExecution>,
   sessionId: string,
 ): DshExecutionIdentity {
   return {
-    session_id: sessionId,
+    session_id: String(exec.agent?.id ?? sessionId),
     call_id: String(exec.callId),
     root_call_id: String(exec.rootCallId),
     tool_name: exec.name,
-    arguments_digest: createHash('sha256')
-      .update(stableJson(exec.arguments))
-      .digest('hex'),
+    arguments_digest: canonicalDigest(exec.arguments),
   }
 }
 
