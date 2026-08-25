@@ -1,0 +1,7 @@
+- insert:
+    - id: openworkproof-dsh
+      name: '@openworkproof/dsh-plugin'
+      config:
+        mode: audit
+        bridgeCommand: owp
+        bridgeArgs: [dsh-bridge, --stdio]
