@@ -26,6 +26,6 @@ describe('DeepSeek Harness compatibility', () => {
       'session/event',
       'commands.register',
     ])
-    expect(inject).toEqual(['tools'])
+    expect(inject).toEqual(['tools', 'commands'])
   })
 })

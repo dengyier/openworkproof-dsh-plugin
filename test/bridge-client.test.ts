@@ -49,4 +49,13 @@ describe('BridgeClient', () => {
       'OWP_CASE_DIRECTORY_REQUIRED',
     )
   })
+
+  it('rejects unknown runtime mode and language values from profile YAML', () => {
+    expect(() =>
+      resolvePluginConfig({ mode: 'observe' } as never),
+    ).toThrow('OWP_PLUGIN_CONFIG_INVALID')
+    expect(() =>
+      resolvePluginConfig({ language: 'fr' } as never),
+    ).toThrow('OWP_PLUGIN_CONFIG_INVALID')
+  })
 })

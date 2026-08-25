@@ -2,8 +2,10 @@ import type { Context } from '@deepseek-ai/cordis'
 
 import '@deepseek-ai/dsh-tools'
 import '@deepseek-ai/dsh-session'
+import '@deepseek-ai/dsh-commands'
 
 import { BridgeClient } from './bridge-client.js'
+import { createOwpCommands } from './commands.js'
 import { resolvePluginConfig } from './config.js'
 import { EvidenceCorrelator } from './evidence.js'
 import { OwpPolicy, parseAuthorizationResponse } from './policy.js'
@@ -17,8 +19,9 @@ export type { OwpPluginConfig, OwpPluginConfigInput } from './config.js'
 export { OwpPolicy } from './policy.js'
 export { createOwpTools } from './tools.js'
 export { EvidenceCorrelator } from './evidence.js'
+export { createOwpCommands } from './commands.js'
 
-export const inject = ['tools'] as const
+export const inject = ['tools', 'commands'] as const
 
 export function createCompatibilityProbe() {
   return {
@@ -99,6 +102,27 @@ export async function apply(
       )
       for (const definition of createOwpTools(bridge, policy, caseId)) {
         disposers.push(ctx.tools.register(definition))
+      }
+      for (const definition of createOwpCommands(bridge, {
+        caseId,
+        caseDirectory: config.caseDirectory,
+        language: config.language,
+        state: () => {
+          const latest = correlator?.latestResult()
+          if (latest === undefined) return { status: 'UNKNOWN', gapCodes: [] }
+          return {
+            status: latest.status,
+            gapCodes: latest.gapCodes,
+            ...(latest.observationDigest === undefined
+              ? {}
+              : { observationDigest: latest.observationDigest }),
+            ...(latest.receiptDigest === undefined
+              ? {}
+              : { receiptDigest: latest.receiptDigest }),
+          }
+        },
+      })) {
+        disposers.push(ctx.commands.register(definition))
       }
     }
   } catch (error) {

@@ -1,5 +1,6 @@
 export interface OwpPluginConfig {
   readonly mode: 'audit' | 'enforce'
+  readonly language: 'en' | 'zh-CN'
   readonly bridgeCommand: string
   readonly bridgeArgs: readonly string[]
   readonly caseDirectory?: string
@@ -13,6 +14,7 @@ export function resolvePluginConfig(
 ): OwpPluginConfig {
   const config: OwpPluginConfig = {
     mode: input.mode ?? 'audit',
+    language: input.language ?? 'en',
     bridgeCommand: input.bridgeCommand ?? 'owp',
     bridgeArgs: input.bridgeArgs ?? ['dsh-bridge', '--stdio'],
     caseDirectory: input.caseDirectory,
@@ -22,6 +24,8 @@ export function resolvePluginConfig(
     throw new Error('OWP_CASE_DIRECTORY_REQUIRED')
   }
   if (
+    !['audit', 'enforce'].includes(config.mode) ||
+    !['en', 'zh-CN'].includes(config.language) ||
     !config.bridgeCommand ||
     config.bridgeArgs.some((value) => !value) ||
     !Number.isSafeInteger(config.requestTimeoutMs) ||

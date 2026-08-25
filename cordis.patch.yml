@@ -3,5 +3,7 @@
       name: '@openworkproof/dsh-plugin'
       config:
         mode: audit
+        language: en
         bridgeCommand: owp
         bridgeArgs: [dsh-bridge, --stdio]
+        requestTimeoutMs: 5000

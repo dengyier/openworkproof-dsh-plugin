@@ -5,6 +5,7 @@
   name: '@openworkproof/dsh-plugin'
   config:
     mode: enforce
+    language: en
     bridgeCommand: owp
     bridgeArgs: [dsh-bridge, --stdio]
     caseDirectory: !!js process.env.OWP_CASE_DIRECTORY

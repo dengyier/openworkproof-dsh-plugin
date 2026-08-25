@@ -326,4 +326,8 @@ export class EvidenceCorrelator {
   async drain(): Promise<void> {
     await Promise.all([...this.pending.values()])
   }
+
+  latestResult(): CorrelationResult | undefined {
+    return [...this.completed.values()].at(-1)
+  }
 }
