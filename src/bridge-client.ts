@@ -66,6 +66,10 @@ export class BridgeClient {
   private sequence = 0
   private closed = false
 
+  get sessionIdentifier(): string {
+    return this.sessionId
+  }
+
   private constructor(
     config: OwpPluginConfig,
     child: ChildProcessWithoutNullStreams,

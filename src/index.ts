@@ -1,8 +1,21 @@
+import type { Context } from '@deepseek-ai/cordis'
+
+import '@deepseek-ai/dsh-tools'
+
+import { BridgeClient } from './bridge-client.js'
+import { resolvePluginConfig } from './config.js'
+import { OwpPolicy, parseAuthorizationResponse } from './policy.js'
+import { createOwpTools } from './tools.js'
+
 export { requiredCompatibilitySymbols } from './compatibility.js'
 export type { CompatibilityTypeProof } from './compatibility.js'
 export { BridgeClient } from './bridge-client.js'
 export { resolvePluginConfig } from './config.js'
 export type { OwpPluginConfig, OwpPluginConfigInput } from './config.js'
+export { OwpPolicy } from './policy.js'
+export { createOwpTools } from './tools.js'
+
+export const inject = ['tools'] as const
 
 export function createCompatibilityProbe() {
   return {
@@ -15,4 +28,66 @@ export function createCompatibilityProbe() {
   } as const
 }
 
-export function apply(): void {}
+function caseIdFromResponse(value: unknown): string {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    !('message_type' in value) ||
+    value.message_type !== 'case_status' ||
+    !('payload' in value) ||
+    value.payload === null ||
+    typeof value.payload !== 'object' ||
+    Array.isArray(value.payload) ||
+    !('status' in value.payload) ||
+    value.payload.status !== 'ok' ||
+    !('result_digest' in value.payload) ||
+    typeof value.payload.result_digest !== 'string' ||
+    !/^[0-9a-f]{64}$/u.test(value.payload.result_digest)
+  ) {
+    throw new Error('OWP_CASE_OPEN_FAILED')
+  }
+  return value.payload.result_digest
+}
+
+export async function apply(
+  ctx: Context,
+  input: import('./config.js').OwpPluginConfigInput = {},
+): Promise<() => Promise<void>> {
+  const config = resolvePluginConfig(input)
+  const bridge = await BridgeClient.start(config)
+  const disposers: Array<() => unknown> = []
+  try {
+    if (config.caseDirectory !== undefined) {
+      const response = await bridge.call('case_open', {
+        case_manifest_path: config.caseDirectory,
+      })
+      const caseId = caseIdFromResponse(response)
+      const policy = new OwpPolicy({
+        mode: config.mode,
+        caseId,
+        sessionId: bridge.sessionIdentifier,
+        authorize: async (request) =>
+          parseAuthorizationResponse(
+            await bridge.call('authorization_check', request),
+          ),
+      })
+      disposers.push(
+        ctx.on('tools/pre-execute', async (exec, next) =>
+          await policy.preExecute(exec, next),
+        ),
+      )
+      disposers.push(ctx.tools.guard((exec) => policy.guard(exec)))
+      for (const definition of createOwpTools(bridge, policy, caseId)) {
+        disposers.push(ctx.tools.register(definition))
+      }
+    }
+  } catch (error) {
+    await bridge.close()
+    throw error
+  }
+  return async () => {
+    for (const dispose of disposers.reverse()) dispose()
+    await bridge.close()
+  }
+}

@@ -1,0 +1,11 @@
+# Enforce-mode overlay. OWP_CASE_DIRECTORY must name an already prepared,
+# private OpenWorkProof case directory. This patch does not weaken DSH's
+# native sandbox rows.
+- id: openworkproof-dsh
+  name: '@openworkproof/dsh-plugin'
+  config:
+    mode: enforce
+    bridgeCommand: owp
+    bridgeArgs: [dsh-bridge, --stdio]
+    caseDirectory: !!js process.env.OWP_CASE_DIRECTORY
+    requestTimeoutMs: 5000

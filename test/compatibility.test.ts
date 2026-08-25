@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   createCompatibilityProbe,
+  inject,
   requiredCompatibilitySymbols,
 } from '../src/index.js'
 
@@ -25,5 +26,6 @@ describe('DeepSeek Harness compatibility', () => {
       'session/event',
       'commands.register',
     ])
+    expect(inject).toEqual(['tools'])
   })
 })
