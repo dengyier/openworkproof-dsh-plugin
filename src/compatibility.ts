@@ -4,9 +4,12 @@ import type {
   ToolExecutionToken,
 } from '@deepseek-ai/dsh-tools'
 
-import '@deepseek-ai/dsh-commands'
-import '@deepseek-ai/dsh-session'
-import '@deepseek-ai/dsh-tools'
+export const COMPATIBILITY = {
+  bridgeVersion: '0.1.0',
+  openworkproofVersion: '1.4.0',
+  hostVersion: '0.1.1-rc.2',
+  adapterVersion: '0.1.0',
+} as const
 
 type Assert<T extends true> = T
 type AssertNever<T extends never> = T

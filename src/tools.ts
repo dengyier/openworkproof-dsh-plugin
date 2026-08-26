@@ -1,4 +1,7 @@
-import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type {
+  ToolDefinition,
+  ToolOutputDefinition,
+} from '@deepseek-ai/dsh-tools'
 
 import { type DshExecutionIdentity, OwpPolicy } from './policy.js'
 
@@ -21,6 +24,40 @@ function assertExactKeys(value: Record<string, unknown>, keys: readonly string[]
   if (Object.keys(value).sort().join(',') !== [...keys].sort().join(',')) {
     throw new Error('OWP_TOOL_ARGUMENTS_NOT_CLOSED')
   }
+}
+
+interface PatchArguments {
+  readonly patch_utf8: string
+  readonly target_paths: readonly string[]
+}
+
+interface TestArguments {
+  readonly test_profile_digest: string
+}
+
+function parsePatchArguments(value: unknown): PatchArguments {
+  if (!isRecord(value)) throw new Error('OWP_TOOL_ARGUMENTS_NOT_CLOSED')
+  assertExactKeys(value, ['patch_utf8', 'target_paths'])
+  if (
+    typeof value.patch_utf8 !== 'string' ||
+    !Array.isArray(value.target_paths) ||
+    value.target_paths.some((path) => typeof path !== 'string')
+  ) {
+    throw new Error('OWP_TOOL_ARGUMENTS_INVALID')
+  }
+  return {
+    patch_utf8: value.patch_utf8,
+    target_paths: value.target_paths as string[],
+  }
+}
+
+function parseTestArguments(value: unknown): TestArguments {
+  if (!isRecord(value)) throw new Error('OWP_TOOL_ARGUMENTS_NOT_CLOSED')
+  assertExactKeys(value, ['test_profile_digest'])
+  if (typeof value.test_profile_digest !== 'string') {
+    throw new Error('OWP_TOOL_ARGUMENTS_INVALID')
+  }
+  return { test_profile_digest: value.test_profile_digest }
 }
 
 function parseActionResult(value: unknown): ActionResult {
@@ -65,37 +102,34 @@ function canonicalTargetPaths(paths: readonly string[]): boolean {
   return paths.every((path, index) => path === sorted[index])
 }
 
-const actionOutput = {
+const actionOutput: ToolOutputDefinition = {
   schema: {
     type: 'object',
     properties: {
       status: {
         type: 'string',
         enum: ['ok', 'denied', 'unknown', 'error'],
-        required: true,
       },
       result_digest: {
         oneOf: [{ type: 'string' }, { type: 'null' }],
-        required: true,
       },
       reason_code: {
         oneOf: [{ type: 'string' }, { type: 'null' }],
-        required: true,
       },
       error_kind: {
         oneOf: [
           { type: 'string', enum: ['protocol_denial', 'operational_failure'] },
           { type: 'null' },
         ],
-        required: true,
       },
     },
+    required: ['status', 'result_digest', 'reason_code', 'error_kind'],
     additionalProperties: false,
   },
-  render(_args: unknown, value: ActionResult) {
+  render(_args: unknown, value) {
     return [{ type: 'text' as const, text: JSON.stringify(value) }]
   },
-} as const
+}
 
 function actionPayload(
   caseId: string,
@@ -120,20 +154,24 @@ export function createOwpTools(
   policy: OwpPolicy,
   caseId: string,
 ): ToolDefinition[] {
-  const applyPatch = defineTool({
+  const applyPatch: ToolDefinition = {
     name: 'owp_apply_patch',
     description: 'Apply one pre-authorized patch within the frozen OWP case.',
     parameters: {
-      patch_utf8: { type: 'string', required: true },
-      target_paths: {
-        type: 'array',
-        items: { type: 'string' },
-        required: true,
+      type: 'object',
+      properties: {
+        patch_utf8: { type: 'string' },
+        target_paths: {
+          type: 'array',
+          items: { type: 'string' },
+        },
       },
+      required: ['patch_utf8', 'target_paths'],
+      additionalProperties: false,
     },
     output: actionOutput,
-    async execute(args, exec) {
-      assertExactKeys(args, ['patch_utf8', 'target_paths'])
+    async execute(value, exec) {
+      const args = parsePatchArguments(value)
       if (
         Buffer.byteLength(args.patch_utf8, 'utf8') > 65_536 ||
         !canonicalTargetPaths(args.target_paths)
@@ -155,17 +193,22 @@ export function createOwpTools(
       )
       return parseActionResult(response)
     },
-  })
+  }
 
-  const runTests = defineTool({
+  const runTests: ToolDefinition = {
     name: 'owp_run_tests',
     description: 'Run the frozen test profile through the independent OWP verifier.',
     parameters: {
-      test_profile_digest: { type: 'string', required: true },
+      type: 'object',
+      properties: {
+        test_profile_digest: { type: 'string' },
+      },
+      required: ['test_profile_digest'],
+      additionalProperties: false,
     },
     output: actionOutput,
-    async execute(args, exec) {
-      assertExactKeys(args, ['test_profile_digest'])
+    async execute(value, exec) {
+      const args = parseTestArguments(value)
       if (!/^[0-9a-f]{64}$/u.test(args.test_profile_digest)) {
         throw new Error('OWP_TEST_PROFILE_DIGEST_INVALID')
       }
@@ -184,7 +227,7 @@ export function createOwpTools(
       )
       return parseActionResult(response)
     },
-  })
+  }
 
   return [applyPatch, runTests]
 }

@@ -3,13 +3,10 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface, type Interface } from 'node:readline'
 
 import type { OwpPluginConfig } from './config.js'
+import { COMPATIBILITY } from './compatibility.js'
 
 const MAX_LINE_BYTES = 1_048_576
-const EXPECTED = {
-  bridgeVersion: '0.1.0',
-  openworkproofVersion: '1.3.0',
-  hostVersion: '0.1.1-rc.2',
-} as const
+const EXPECTED = COMPATIBILITY
 
 export interface BridgeReady {
   readonly bridgeVersion: typeof EXPECTED.bridgeVersion
@@ -96,7 +93,7 @@ export class BridgeClient {
       const response = await client.call('hello', {
         host: 'deepseek-harness',
         host_version: EXPECTED.hostVersion,
-        adapter_version: '0.1.0',
+        adapter_version: EXPECTED.adapterVersion,
         bridge_protocol: '0.1',
       })
       client.ready = client.parseReady(response)
@@ -141,7 +138,11 @@ export class BridgeClient {
     ) {
       throw new Error('OWP_BRIDGE_VERSION_MISMATCH')
     }
-    return EXPECTED
+    return {
+      bridgeVersion: EXPECTED.bridgeVersion,
+      openworkproofVersion: EXPECTED.openworkproofVersion,
+      hostVersion: EXPECTED.hostVersion,
+    }
   }
 
   private onLine(line: string): void {

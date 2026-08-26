@@ -30,7 +30,7 @@ describe('BridgeClient', () => {
 
     expect(client.ready).toEqual({
       bridgeVersion: '0.1.0',
-      openworkproofVersion: '1.3.0',
+      openworkproofVersion: '1.4.0',
       hostVersion: '0.1.1-rc.2',
     })
   })

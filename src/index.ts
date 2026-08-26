@@ -1,10 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 
-import '@deepseek-ai/dsh-tools'
-import '@deepseek-ai/dsh-session'
-import '@deepseek-ai/dsh-commands'
-
 import { BridgeClient } from './bridge-client.js'
+import { COMPATIBILITY } from './compatibility.js'
 import { createOwpCommands } from './commands.js'
 import { resolvePluginConfig } from './config.js'
 import { EvidenceCorrelator } from './evidence.js'
@@ -12,6 +9,7 @@ import { OwpPolicy, parseAuthorizationResponse } from './policy.js'
 import { createOwpTools } from './tools.js'
 
 export { requiredCompatibilitySymbols } from './compatibility.js'
+export { COMPATIBILITY } from './compatibility.js'
 export type { CompatibilityTypeProof } from './compatibility.js'
 export { BridgeClient } from './bridge-client.js'
 export { resolvePluginConfig } from './config.js'
@@ -25,7 +23,7 @@ export const inject = ['tools', 'commands'] as const
 
 export function createCompatibilityProbe() {
   return {
-    dshVersion: '0.1.1-rc.2',
+    dshVersion: COMPATIBILITY.hostVersion,
     asyncPreExecute: true,
     monotonicGuard: true,
     liveResult: true,

@@ -8,7 +8,13 @@ import type {
 
 import type { OwpPluginConfig } from './config.js'
 
-export const NATIVE_MUTATORS = new Set(['write', 'edit', 'bash'])
+export const NATIVE_MUTATORS = new Set([
+  'write',
+  'edit',
+  'bash',
+  'pwsh',
+  'str_replace_editor',
+])
 export const OWP_TOOLS = new Set(['owp_apply_patch', 'owp_run_tests'])
 
 export interface DshExecutionIdentity {

@@ -25,7 +25,7 @@ function execution(
 }
 
 describe('OwpPolicy', () => {
-  it.each(['write', 'edit', 'bash'])(
+  it.each(['write', 'edit', 'bash', 'pwsh', 'str_replace_editor'])(
     'denies native mutator %s in enforce mode',
     (name) => {
       const policy = new OwpPolicy({
