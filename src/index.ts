@@ -59,14 +59,16 @@ export async function apply(
   input: import('./config.js').OwpPluginConfigInput = {},
 ): Promise<() => Promise<void>> {
   const config = resolvePluginConfig(input)
+  if (!config.enabled) return async () => undefined
+  const caseDirectory = config.caseDirectory
+  if (caseDirectory === undefined) throw new Error('OWP_CASE_DIRECTORY_REQUIRED')
   const bridge = await BridgeClient.start(config)
   const disposers: Array<() => unknown> = []
   let correlator: EvidenceCorrelator | undefined
   try {
-    if (config.caseDirectory !== undefined) {
-      const response = await bridge.call('case_open', {
-        case_manifest_path: config.caseDirectory,
-      })
+    const response = await bridge.call('case_open', {
+      case_manifest_path: caseDirectory,
+    })
       const caseId = caseIdFromResponse(response)
       const policy = new OwpPolicy({
         mode: config.mode,
@@ -103,7 +105,7 @@ export async function apply(
       }
       for (const definition of createOwpCommands(bridge, {
         caseId,
-        caseDirectory: config.caseDirectory,
+        caseDirectory,
         language: config.language,
         state: () => {
           const latest = correlator?.latestResult()
@@ -122,7 +124,6 @@ export async function apply(
       })) {
         disposers.push(ctx.commands.register(definition))
       }
-    }
   } catch (error) {
     await bridge.close()
     throw error

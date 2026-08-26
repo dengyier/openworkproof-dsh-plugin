@@ -1,4 +1,5 @@
 export interface OwpPluginConfig {
+  readonly enabled: boolean
   readonly mode: 'audit' | 'enforce'
   readonly language: 'en' | 'zh-CN'
   readonly bridgeCommand: string
@@ -13,6 +14,7 @@ export function resolvePluginConfig(
   input: OwpPluginConfigInput = {},
 ): OwpPluginConfig {
   const config: OwpPluginConfig = {
+    enabled: input.enabled ?? true,
     mode: input.mode ?? 'audit',
     language: input.language ?? 'en',
     bridgeCommand: input.bridgeCommand ?? 'owp',
@@ -20,10 +22,8 @@ export function resolvePluginConfig(
     caseDirectory: input.caseDirectory,
     requestTimeoutMs: input.requestTimeoutMs ?? 5_000,
   }
-  if (config.mode === 'enforce' && !config.caseDirectory) {
-    throw new Error('OWP_CASE_DIRECTORY_REQUIRED')
-  }
   if (
+    typeof config.enabled !== 'boolean' ||
     !['audit', 'enforce'].includes(config.mode) ||
     !['en', 'zh-CN'].includes(config.language) ||
     !config.bridgeCommand ||
@@ -34,6 +34,9 @@ export function resolvePluginConfig(
     || (config.caseDirectory !== undefined && !config.caseDirectory.trim())
   ) {
     throw new Error('OWP_PLUGIN_CONFIG_INVALID')
+  }
+  if (config.enabled && !config.caseDirectory) {
+    throw new Error('OWP_CASE_DIRECTORY_REQUIRED')
   }
   return config
 }

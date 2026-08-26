@@ -17,6 +17,7 @@ afterEach(async () => {
 function config(mode = 'normal') {
   return resolvePluginConfig({
     mode: 'audit',
+    caseDirectory: '/private/case',
     bridgeCommand: process.execPath,
     bridgeArgs: [fixture, mode],
     requestTimeoutMs: 500,
@@ -44,10 +45,21 @@ describe('BridgeClient', () => {
     },
   )
 
-  it('requires an explicit case directory in enforce mode', () => {
-    expect(() => resolvePluginConfig({ mode: 'enforce' })).toThrow(
-      'OWP_CASE_DIRECTORY_REQUIRED',
-    )
+  it.each(['audit', 'enforce'] as const)(
+    'requires an explicit case directory in active %s mode',
+    (mode) => {
+      expect(() => resolvePluginConfig({ mode })).toThrow(
+        'OWP_CASE_DIRECTORY_REQUIRED',
+      )
+    },
+  )
+
+  it('permits an explicitly disabled unconfigured base profile', () => {
+    expect(resolvePluginConfig({ enabled: false })).toMatchObject({
+      enabled: false,
+      mode: 'audit',
+      caseDirectory: undefined,
+    })
   })
 
   it('rejects unknown runtime mode and language values from profile YAML', () => {

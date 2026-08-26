@@ -2,6 +2,7 @@
     - id: openworkproof-dsh
       name: '@openworkproof/dsh-plugin'
       config:
+        enabled: false
         mode: audit
         language: en
         bridgeCommand: owp

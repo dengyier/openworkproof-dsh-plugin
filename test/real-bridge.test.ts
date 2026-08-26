@@ -15,6 +15,7 @@ describe('real OpenWorkProof bridge compatibility', () => {
     const client = await BridgeClient.start(
       resolvePluginConfig({
         mode: 'audit',
+        caseDirectory: '/private/not-opened-by-handshake-test',
         bridgeCommand: resolve(coreRoot, '.venv/bin/owp'),
         bridgeArgs: ['dsh-bridge', '--stdio'],
         requestTimeoutMs: 5_000,

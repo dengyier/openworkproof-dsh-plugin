@@ -200,4 +200,27 @@ describe('EvidenceCorrelator', () => {
     expect(result.gapCodes).toContain('OUT_OF_BAND_EXECUTION')
     expect(result.gapCodes).toContain('EVENT_SEQUENCE_CONFLICT')
   })
+
+  it('drains an incomplete live action to a durable UNKNOWN observation', async () => {
+    const bridge = new FakeBridge()
+    const correlator = new EvidenceCorrelator({
+      bridge,
+      caseId: CASE_ID,
+      clock: () => new Date('2026-08-26T00:00:00Z'),
+      nonce: () => 'b'.repeat(64),
+    })
+    correlator.observeLive(execution(), successResult())
+
+    await correlator.drain()
+
+    expect(correlator.latestResult()).toMatchObject({
+      status: 'UNKNOWN',
+      gapCodes: [
+        'AUTHORIZATION_NOT_EVIDENCED',
+        'DURABLE_CALL_MISSING',
+        'DURABLE_RESULT_MISSING',
+      ],
+    })
+    expect(bridge.calls).toHaveLength(1)
+  })
 })

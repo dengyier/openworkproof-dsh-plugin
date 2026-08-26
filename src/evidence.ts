@@ -324,6 +324,11 @@ export class EvidenceCorrelator {
   }
 
   async drain(): Promise<void> {
+    await Promise.all(
+      [...this.states.keys()]
+        .filter((callId) => !this.completed.has(callId))
+        .map(async (callId) => await this.flush(callId)),
+    )
     await Promise.all([...this.pending.values()])
   }
 
