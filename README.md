@@ -109,7 +109,7 @@ With an open case, the plugin registers:
 `/owp-export` prepares an export; the independent verification command is:
 
 ```bash
-owp delivery-case verify /absolute/path/to/export
+owp audit-replay /absolute/path/to/export
 ```
 
 Verification and acceptance are deliberately separate:

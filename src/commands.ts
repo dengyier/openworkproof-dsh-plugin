@@ -152,7 +152,7 @@ export function createOwpCommands(
               : 'OWP_EXPORT_FAILED: bridge returned no verifiable export digest.',
         }
       }
-      const verify = `owp delivery-case verify ${JSON.stringify(normalized)}`
+      const verify = `owp audit-replay ${JSON.stringify(normalized)}`
       return {
         kind: 'success',
         text:

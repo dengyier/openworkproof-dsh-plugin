@@ -95,7 +95,7 @@ case 打开后提供：
 离线导出使用同一复核入口：
 
 ```bash
-owp delivery-case verify /absolute/path/to/export
+owp audit-replay /absolute/path/to/export
 ```
 
 ```text
