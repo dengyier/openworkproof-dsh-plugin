@@ -1,0 +1,3 @@
+- insert:
+    - id: openworkproof-preflight-driver
+      name: '@openworkproof/dsh-preflight-driver'

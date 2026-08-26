@@ -103,10 +103,18 @@ With an open case, the plugin registers:
 ```text
 /owp-status
 /owp-evidence
+/owp-verify
 /owp-export
 ```
 
-`/owp-export` prepares an export; the independent verification command is:
+`/owp-verify` accepts no free-form claim. It submits the exact correlated
+`owp_apply_patch` receipt to the core bridge for independent repository,
+artifact, frozen-test, and causal-ledger readback. `UNKNOWN` and `REFUTED`
+results remain non-success and never become `VERIFIED` merely because a result
+file exists.
+
+`/owp-export` prepares the full customer-private evidence package needed for
+offline replay. Verify that package in a separate process with:
 
 ```bash
 owp audit-replay /absolute/path/to/export

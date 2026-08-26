@@ -89,10 +89,16 @@ case 打开后提供：
 ```text
 /owp-status
 /owp-evidence
+/owp-verify
 /owp-export
 ```
 
-离线导出使用同一复核入口：
+`/owp-verify` 不接受自由填写的“成功声明”，只会把已经完成因果关联的
+`owp_apply_patch` 精确回执交给 Core bridge，独立回读仓库、变更文件、冻结测试与因果
+账本。`UNKNOWN` 和 `REFUTED` 都保持非成功状态，不会因为生成了一个结果文件就被升级为
+`VERIFIED`。
+
+`/owp-export` 导出可完成离线回放的 customer-private 证据包。请在另一个进程中复核：
 
 ```bash
 owp audit-replay /absolute/path/to/export
