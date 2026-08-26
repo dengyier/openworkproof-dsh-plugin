@@ -1,11 +1,17 @@
 import { createInterface } from 'node:readline'
+import { appendFileSync } from 'node:fs'
 
 const mode = process.argv[2] ?? 'normal'
+const markerPath = process.argv[3]
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
 
 lines.on('line', (line) => {
   const request = JSON.parse(line)
   if (mode === 'timeout') return
+  if (mode === 'action-timeout' && request.message_type === 'action_execute') {
+    appendFileSync(markerPath, 'action_execute\n')
+    return
+  }
   if (mode === 'malformed') {
     process.stdout.write('not-json\n')
     return

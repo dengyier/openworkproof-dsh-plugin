@@ -1,4 +1,7 @@
 import { fileURLToPath } from 'node:url'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -69,5 +72,28 @@ describe('BridgeClient', () => {
     expect(() =>
       resolvePluginConfig({ language: 'fr' } as never),
     ).toThrow('OWP_PLUGIN_CONFIG_INVALID')
+  })
+
+  it('does not replay a consequential action after an indeterminate timeout', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'owp-dsh-client-'))
+    const marker = join(directory, 'calls.log')
+    const client = await BridgeClient.start(
+      resolvePluginConfig({
+        mode: 'audit',
+        caseDirectory: '/private/case',
+        bridgeCommand: process.execPath,
+        bridgeArgs: [fixture, 'action-timeout', marker],
+        requestTimeoutMs: 100,
+      }),
+    )
+    clients.push(client)
+    try {
+      await expect(
+        client.call('action_execute', { consequential: true }),
+      ).rejects.toThrow('OWP_BRIDGE_TIMEOUT')
+      expect(await readFile(marker, 'utf8')).toBe('action_execute\n')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 })
