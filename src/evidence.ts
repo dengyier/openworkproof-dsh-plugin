@@ -335,4 +335,16 @@ export class EvidenceCorrelator {
   latestResult(): CorrelationResult | undefined {
     return [...this.completed.values()].at(-1)
   }
+
+  latestReceiptFor(toolName: string): string | undefined {
+    for (const [callId, result] of [...this.completed.entries()].reverse()) {
+      if (
+        this.states.get(callId)?.exec?.name === toolName &&
+        result.status === 'CORRELATED'
+      ) {
+        return result.receiptDigest
+      }
+    }
+    return undefined
+  }
 }

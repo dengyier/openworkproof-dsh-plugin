@@ -140,6 +140,47 @@ describe('EvidenceCorrelator', () => {
     })
   })
 
+  it('retains the latest exact receipt for a named OWP action', async () => {
+    const bridge = new FakeBridge()
+    const correlator = new EvidenceCorrelator({
+      bridge,
+      caseId: CASE_ID,
+      clock: () => new Date('2026-08-26T00:00:00Z'),
+      nonce: () => 'b'.repeat(64),
+    })
+    const patch = Object.freeze({
+      ...execution(),
+      name: 'owp_apply_patch',
+      arguments: {
+        patch_utf8: 'patch',
+        target_paths: ['src/app.py'],
+      },
+    }) as ToolExecution
+    correlator.observeLive(patch, successResult())
+    correlator.observeDurable(
+      session(),
+      {
+        ...toolCallEvent(10),
+        data: {
+          ...toolCallEvent(10).data,
+          name: 'owp_apply_patch',
+          arguments: JSON.stringify({
+            patch_utf8: 'patch',
+            target_paths: ['src/app.py'],
+          }),
+        },
+      } as SessionEvent,
+    )
+    correlator.observeDurable(session(), toolResultEvent(11))
+
+    await correlator.flush('call-1')
+
+    expect(correlator.latestReceiptFor('owp_apply_patch')).toBe(
+      RECEIPT_DIGEST,
+    )
+    expect(correlator.latestReceiptFor('owp_run_tests')).toBeUndefined()
+  })
+
   it.each(['missing', 'duplicate', 'reordered', 'substituted'] as const)(
     '%s durable evidence remains UNKNOWN and never gains a receipt claim',
     async (kind) => {

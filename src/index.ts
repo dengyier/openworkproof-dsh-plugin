@@ -65,6 +65,9 @@ export async function apply(
   const bridge = await BridgeClient.start(config)
   const disposers: Array<() => unknown> = []
   let correlator: EvidenceCorrelator | undefined
+  let verifiedPatch:
+    | { readonly receiptDigest: string; readonly verificationDigest: string }
+    | undefined
   try {
     const response = await bridge.call('case_open', {
       case_manifest_path: caseDirectory,
@@ -107,11 +110,26 @@ export async function apply(
         caseId,
         caseDirectory,
         language: config.language,
+        patchReceiptDigest: () =>
+          correlator?.latestReceiptFor('owp_apply_patch'),
+        recordVerification: (verificationDigest) => {
+          const receiptDigest = correlator?.latestReceiptFor('owp_apply_patch')
+          if (receiptDigest !== undefined) {
+            verifiedPatch = { receiptDigest, verificationDigest }
+          }
+        },
         state: () => {
           const latest = correlator?.latestResult()
           if (latest === undefined) return { status: 'UNKNOWN', gapCodes: [] }
+          const patchReceipt = correlator?.latestReceiptFor('owp_apply_patch')
+          const verificationDigest =
+            patchReceipt !== undefined &&
+            verifiedPatch?.receiptDigest === patchReceipt
+              ? verifiedPatch.verificationDigest
+              : undefined
           return {
-            status: latest.status,
+            status:
+              verificationDigest === undefined ? latest.status : 'VERIFIED',
             gapCodes: latest.gapCodes,
             ...(latest.observationDigest === undefined
               ? {}
@@ -119,6 +137,9 @@ export async function apply(
             ...(latest.receiptDigest === undefined
               ? {}
               : { receiptDigest: latest.receiptDigest }),
+            ...(verificationDigest === undefined
+              ? {}
+              : { verificationDigest }),
           }
         },
       })) {

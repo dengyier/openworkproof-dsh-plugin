@@ -19,6 +19,8 @@ export interface OwpCommandOptions {
   readonly caseDirectory: string
   readonly language: OwpPluginConfig['language']
   readonly state: () => OwpCommandState
+  readonly patchReceiptDigest?: () => string | undefined
+  readonly recordVerification?: (digest: string) => void
 }
 
 function statusLine(state: OwpCommandState, language: 'en' | 'zh-CN'): string {
@@ -83,6 +85,46 @@ function parseExportResponse(value: unknown): string | undefined {
   return value.payload.result_digest
 }
 
+function parseVerifyResponse(value: unknown): {
+  readonly status: 'ok' | 'denied' | 'unknown' | 'error'
+  readonly digest?: string
+  readonly reason?: string
+} | undefined {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    !('message_type' in value) ||
+    value.message_type !== 'verify_result' ||
+    !('payload' in value) ||
+    value.payload === null ||
+    typeof value.payload !== 'object' ||
+    Array.isArray(value.payload) ||
+    !('status' in value.payload) ||
+    !['ok', 'denied', 'unknown', 'error'].includes(String(value.payload.status))
+  ) {
+    return undefined
+  }
+  const digest =
+    'result_digest' in value.payload &&
+    typeof value.payload.result_digest === 'string' &&
+    /^[0-9a-f]{64}$/u.test(value.payload.result_digest)
+      ? value.payload.result_digest
+      : undefined
+  const reason =
+    'reason_code' in value.payload &&
+    typeof value.payload.reason_code === 'string'
+      ? value.payload.reason_code
+      : undefined
+  if (value.payload.status === 'ok' && digest === undefined) return undefined
+  if (value.payload.status !== 'ok' && reason === undefined) return undefined
+  return {
+    status: value.payload.status as 'ok' | 'denied' | 'unknown' | 'error',
+    ...(digest === undefined ? {} : { digest }),
+    ...(reason === undefined ? {} : { reason }),
+  }
+}
+
 export function createOwpCommands(
   bridge: BridgeCaller,
   options: OwpCommandOptions,
@@ -108,6 +150,49 @@ export function createOwpCommands(
       kind: 'success',
       text: evidenceText(options.state(), options.language),
     }),
+  }
+  const verify: CommandDefinition = {
+    name: 'owp-verify',
+    description:
+      options.language === 'zh-CN'
+        ? '由 OpenWorkProof 独立回读并验证最新补丁交付'
+        : 'Independently read back and verify the latest patch delivery',
+    async handler(): Promise<CommandResult> {
+      const receiptDigest = options.patchReceiptDigest?.()
+      if (receiptDigest === undefined) {
+        return {
+          kind: 'error',
+          text:
+            options.language === 'zh-CN'
+              ? 'OWP_VERIFY_RECEIPT_REQUIRED：尚无因果完整的补丁回执。'
+              : 'OWP_VERIFY_RECEIPT_REQUIRED: no causally complete patch receipt is available.',
+        }
+      }
+      const response = parseVerifyResponse(
+        await bridge.call('verify_request', {
+          case_id: options.caseId,
+          action_receipt_digest: receiptDigest,
+        }),
+      )
+      if (response?.status !== 'ok' || response.digest === undefined) {
+        const reason = response?.reason ?? 'OWP_VERIFY_FAILED'
+        return {
+          kind: 'error',
+          text:
+            options.language === 'zh-CN'
+              ? `${reason}：独立验证未形成 VERIFIED 结论。`
+              : `${reason}: independent verification did not reach VERIFIED.`,
+        }
+      }
+      options.recordVerification?.(response.digest)
+      return {
+        kind: 'success',
+        text:
+          options.language === 'zh-CN'
+            ? `VERIFIED — 等待人工验收\nVerificationDecision: ${response.digest}`
+            : `VERIFIED — AWAITING HUMAN ACCEPTANCE\nVerificationDecision: ${response.digest}`,
+      }
+    },
   }
   const exportCommand: CommandDefinition = {
     name: 'owp-export',
@@ -162,5 +247,5 @@ export function createOwpCommands(
       }
     },
   }
-  return [status, evidence, exportCommand]
+  return [status, evidence, verify, exportCommand]
 }
