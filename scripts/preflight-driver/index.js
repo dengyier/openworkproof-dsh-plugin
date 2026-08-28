@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 
-export const inject = ['tools', 'commands', 'agents', 'agentDefaultModel']
+export const inject = ['tools', 'commands', 'agents', 'agentDefaultModel', 'sessions']
 
 const PATCH = [
   'diff --git a/src/app.py b/src/app.py',
@@ -28,70 +28,70 @@ function invocation(agent, rawInput = '') {
 }
 
 async function command(ctx, agent, name, rawInput = '') {
-  const definition = ctx.commands.find(agent, name)
-  if (definition === undefined) fail(`missing command ${name}`)
-  return await definition.handler(invocation(agent, rawInput))
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const definition = ctx.commands.find(agent, name)
+    if (definition !== undefined) {
+      return await definition.handler(invocation(agent, rawInput))
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  fail(`missing command ${name}`)
 }
 
-async function waitForPatchTool(ctx, agent) {
+async function executeDurably(ctx, agent, callId, rootCallId, name, args) {
+  const acknowledgementLossAttempt =
+    process.env.OWP_PREFLIGHT_ACK_LOSS_ATTEMPT === '1'
   for (let attempt = 0; attempt < 500; attempt += 1) {
+    if (ctx.tools.get(name, agent) === undefined) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      continue
+    }
+    if (!acknowledgementLossAttempt) {
+      agent.session.append('tool/call', {
+        turn: 1,
+        step: attempt + 1,
+        callId,
+        name,
+        arguments: JSON.stringify(args),
+      })
+    }
     const result = await ctx.tools.execute({
-      callId: 'patch-1',
-      rootCallId: 'patch-1',
-      name: 'owp_apply_patch',
-      arguments: {
-        patch_utf8: PATCH,
-        target_paths: ['src/app.py'],
-      },
+      callId,
+      rootCallId,
+      name,
+      arguments: args,
       agent,
       signal: new AbortController().signal,
     })
     const code = result.error?.code ?? result.error?.info?.code
-    if (code !== 'UNKNOWN_TOOL') return result
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  fail('OWP patch tool did not become available')
-}
-
-function durableEvents(ctx, agent, result) {
-  const session = agent.session
-  ctx.emit('session/event', session, {
-    type: 'tool/call',
-    seq: 1,
-    time: 0,
-    data: {
-      turn: 1,
-      step: 1,
-      callId: 'patch-1',
-      name: 'owp_apply_patch',
-      arguments: JSON.stringify({
-        patch_utf8: PATCH,
-        target_paths: ['src/app.py'],
-      }),
-    },
-  })
-  ctx.emit('session/event', session, {
-    type: 'tool/result',
-    seq: 2,
-    time: 1,
-    data: {
-      turn: 1,
-      step: 1,
-      message: {
-        id: 'preflight-result',
-        role: 'user',
-        source: { kind: 'tool', callId: 'patch-1' },
-        content: [
-          {
-            type: 'tool-result',
-            toolCallId: 'patch-1',
-            content: result.content,
-            isError: result.isError,
+    if (code === 'UNKNOWN_TOOL') fail(`registered tool was not executable: ${name}`)
+    if (!acknowledgementLossAttempt) {
+      agent.session.append(
+        'tool/result',
+        {
+          turn: 1,
+          step: attempt + 1,
+          message: {
+            id: `${callId}-result`,
+            role: 'user',
+            source: { kind: 'tool', callId },
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: callId,
+                content: result.content,
+                isError: result.isError,
+              },
+            ],
           },
-        ],
-      },
-    },
-  })
+        },
+        { surfaceOp: 'append' },
+      )
+      await ctx.sessions.flush(agent.session)
+    }
+    return result
+  }
+  fail(`OWP tool did not become available: ${name}`)
 }
 
 async function waitForCorrelated(ctx, agent) {
@@ -111,19 +111,119 @@ export async function apply(ctx) {
   const output = process.env.OWP_PREFLIGHT_RESULT
   const destination = process.env.OWP_PREFLIGHT_EXPORT
   if (!output || !destination) fail('preflight paths are required')
+  const phase = process.env.OWP_PREFLIGHT_PHASE ?? 'complete'
+  const sessionId = process.env.OWP_PREFLIGHT_SESSION_ID ?? 'dsh-e2e'
   const selection = ctx.agentDefaultModel.currentSelection()
   const { agent } = await ctx.agents.create({
-    sessionId: 'dsh-e2e',
+    sessionId,
     meta: { cwd: process.cwd() },
     agentOptions: {
       provider: selection.provider,
       model: selection.model,
     },
   })
-  const patch = await waitForPatchTool(ctx, agent)
-  if (patch.isError) fail(`OWP patch action failed: ${JSON.stringify(patch)}`)
-  durableEvents(ctx, agent, patch)
+  if (phase === 'verify') {
+    const patchReceipt = process.env.OWP_PATCH_RECEIPT_DIGEST
+    if (!patchReceipt) fail('patch receipt digest is required after restart')
+    const verification = await command(ctx, agent, 'owp-verify', patchReceipt)
+    if (
+      verification.kind !== 'success' ||
+      !verification.text.includes('VERIFIED')
+    ) {
+      fail('OWP verification did not reach VERIFIED')
+    }
+    const exported = await command(ctx, agent, 'owp-export', destination)
+    if (exported.kind !== 'success') fail('OWP export failed')
+    writeFileSync(
+      output,
+      `${JSON.stringify({
+        status: 'PASS',
+        phase: 'verify',
+        verification_bound: true,
+        export_created: true,
+        verification_text: verification.text,
+        export_text: exported.text,
+      })}\n`,
+    )
+    setTimeout(() => process.exit(0), 0)
+    return
+  }
+
+  let patchReceipt = process.env.OWP_PATCH_RECEIPT_DIGEST
+  let nativeMutatorDenied = false
+  if (phase !== 'tests') {
+    const patch = await executeDurably(
+      ctx,
+      agent,
+      'patch-1',
+      'patch-1',
+      'owp_apply_patch',
+      { patch_utf8: PATCH, target_paths: ['src/app.py'] },
+    )
+    if (patch.isError) fail(`OWP patch action failed: ${JSON.stringify(patch)}`)
+    await waitForCorrelated(ctx, agent)
+    patchReceipt = patch.value?.result_digest
+    if (typeof patchReceipt !== 'string') {
+      fail('patch receipt digest is unavailable')
+    }
+    const native = await ctx.tools.execute({
+      callId: 'native-write-1',
+      name: 'write',
+      arguments: {},
+      agent,
+      signal: new AbortController().signal,
+    })
+    nativeMutatorDenied =
+      native.isError &&
+      native.content.some(
+        (item) =>
+          item.type === 'text' && item.text.includes('OWP_NATIVE_MUTATOR_DENIED'),
+      )
+    if (phase === 'patch') {
+      writeFileSync(
+        output,
+        `${JSON.stringify({
+          status: 'PASS',
+          phase: 'patch',
+          action_committed: true,
+          observation_correlated: true,
+          native_mutator_denied: nativeMutatorDenied,
+          patch_receipt_digest: patchReceipt,
+        })}\n`,
+      )
+      setTimeout(() => process.exit(0), 0)
+      return
+    }
+  }
+  if (typeof patchReceipt !== 'string') {
+    fail('patch receipt digest is required for the test phase')
+  }
+  const profileDigest = process.env.OWP_TEST_PROFILE_DIGEST
+  if (!profileDigest) fail('test profile digest is required')
+  const tests = await executeDurably(
+    ctx,
+    agent,
+    'tests-1',
+    'patch-1',
+    'owp_run_tests',
+    { test_profile_digest: profileDigest },
+  )
+  if (tests.isError) fail(`OWP test action failed: ${JSON.stringify(tests)}`)
   await waitForCorrelated(ctx, agent)
+  if (phase === 'tests') {
+    writeFileSync(
+      output,
+      `${JSON.stringify({
+        status: 'PASS',
+        phase: 'tests',
+        tests_committed: true,
+        observation_correlated: true,
+        patch_receipt_digest: patchReceipt,
+      })}\n`,
+    )
+    setTimeout(() => process.exit(0), 0)
+    return
+  }
   const verification = await command(ctx, agent, 'owp-verify')
   if (
     verification.kind !== 'success' ||
@@ -131,23 +231,15 @@ export async function apply(ctx) {
   ) {
     fail('OWP verification did not reach VERIFIED')
   }
-  const native = await ctx.tools.execute({
-    callId: 'native-write-1',
-    name: 'write',
-    arguments: {},
-    agent,
-    signal: new AbortController().signal,
-  })
   const exported = await command(ctx, agent, 'owp-export', destination)
   if (exported.kind !== 'success') fail('OWP export failed')
   writeFileSync(
     output,
     `${JSON.stringify({
       status: 'PASS',
-      native_mutator_denied:
-        native.isError && native.content.some((item) =>
-          item.type === 'text' && item.text.includes('OWP_NATIVE_MUTATOR_DENIED')),
+      native_mutator_denied: nativeMutatorDenied,
       action_committed: true,
+      tests_committed: true,
       observation_correlated: true,
       verification_bound: true,
       export_created: true,

@@ -25,7 +25,15 @@ function execution(
 }
 
 describe('OwpPolicy', () => {
-  it.each(['write', 'edit', 'bash', 'pwsh', 'str_replace_editor'])(
+  it.each([
+    'write',
+    'edit',
+    'bash',
+    'pwsh',
+    'str_replace_editor',
+    'cordis_define',
+    'cordis_run',
+  ])(
     'denies native mutator %s in enforce mode',
     (name) => {
       const policy = new OwpPolicy({
@@ -54,6 +62,29 @@ describe('OwpPolicy', () => {
     })
 
     expect(policy.guard(execution('write'))).toBeUndefined()
+  })
+
+  it('never authorizes or executes OWP mutation tools in audit mode', async () => {
+    let authorizationCalls = 0
+    const policy = new OwpPolicy({
+      mode: 'audit',
+      caseId: CASE_ID,
+      sessionId: 'session-1',
+      authorize: async () => {
+        authorizationCalls += 1
+        return { kind: 'allow', decisionToken: DECISION_TOKEN }
+      },
+    })
+    const exec = execution('owp_apply_patch')
+
+    await expect(
+      policy.preExecute(exec, async () => ({ kind: 'allow' })),
+    ).resolves.toEqual({
+      kind: 'deny',
+      reason: 'OWP_AUDIT_EXECUTION_DISABLED',
+    })
+    expect(policy.guard(exec)).toBe('OWP_AUDIT_EXECUTION_DISABLED')
+    expect(authorizationCalls).toBe(0)
   })
 
   it('allows one exact OWP execution and rejects guard and wire-token replay', async () => {

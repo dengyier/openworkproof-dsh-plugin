@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createInterface, type Interface } from 'node:readline'
 
 import type { OwpPluginConfig } from './config.js'
 import { COMPATIBILITY } from './compatibility.js'
@@ -56,10 +55,10 @@ export class BridgeClient {
   ready!: BridgeReady
 
   private readonly child: ChildProcessWithoutNullStreams
-  private readonly lines: Interface
   private readonly config: OwpPluginConfig
   private readonly sessionId: string
   private readonly pending = new Map<string, PendingRequest>()
+  private stdoutBuffer = Buffer.alloc(0)
   private sequence = 0
   private closed = false
 
@@ -70,12 +69,10 @@ export class BridgeClient {
   private constructor(
     config: OwpPluginConfig,
     child: ChildProcessWithoutNullStreams,
-    lines: Interface,
     sessionId: string,
   ) {
     this.config = config
     this.child = child
-    this.lines = lines
     this.sessionId = sessionId
   }
 
@@ -85,9 +82,8 @@ export class BridgeClient {
       shell: false,
       env: { ...process.env },
     })
-    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
     const sessionId = `dsh-${randomUUID()}`
-    const client = new BridgeClient(config, child, lines, sessionId)
+    const client = new BridgeClient(config, child, sessionId)
     client.attach()
     try {
       const response = await client.call('hello', {
@@ -108,7 +104,13 @@ export class BridgeClient {
   }
 
   private attach(): void {
-    this.lines.on('line', (line) => this.onLine(line))
+    this.child.stdout.on('data', (chunk: Buffer) => this.onStdout(chunk))
+    this.child.stdout.once('end', () => {
+      if (!this.closed && this.stdoutBuffer.length !== 0) {
+        this.failAll(new Error('OWP_BRIDGE_PROTOCOL_ERROR'))
+        this.terminate()
+      }
+    })
     this.child.once('error', () =>
       this.failAll(new Error('OWP_BRIDGE_PROCESS_ERROR')),
     )
@@ -122,6 +124,30 @@ export class BridgeClient {
         .replace(/(token|password|private[_ -]?key)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
       process.stderr.write(redacted)
     })
+  }
+
+  private onStdout(chunk: Buffer): void {
+    this.stdoutBuffer = Buffer.concat([this.stdoutBuffer, chunk])
+    while (true) {
+      const newline = this.stdoutBuffer.indexOf(0x0a)
+      if (newline === -1) {
+        if (this.stdoutBuffer.length > MAX_LINE_BYTES) {
+          this.failAll(new Error('OWP_BRIDGE_LINE_TOO_LARGE'))
+          this.terminate()
+        }
+        return
+      }
+      if (newline > MAX_LINE_BYTES) {
+        this.failAll(new Error('OWP_BRIDGE_LINE_TOO_LARGE'))
+        this.terminate()
+        return
+      }
+      let line = this.stdoutBuffer.subarray(0, newline)
+      this.stdoutBuffer = this.stdoutBuffer.subarray(newline + 1)
+      if (line.at(-1) === 0x0d) line = line.subarray(0, line.length - 1)
+      this.onLine(line.toString('utf8'))
+      if (this.closed) return
+    }
   }
 
   private parseReady(value: unknown): BridgeReady {
@@ -249,7 +275,8 @@ export class BridgeClient {
   }
 
   private terminate(): void {
-    this.lines.close()
+    this.closed = true
+    this.stdoutBuffer = Buffer.alloc(0)
     this.child.stdin.destroy()
     if (this.child.exitCode === null) this.child.kill('SIGTERM')
   }

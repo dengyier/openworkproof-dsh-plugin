@@ -1,4 +1,8 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
@@ -14,10 +18,27 @@ describe('packed live preflight', () => {
     expect(source).not.toContain('const bridge = {')
     expect(source).toContain("'real_dsh_host_tool_call'")
     expect(source).toContain("'bound_verification'")
+    expect(source).toContain("'commit_ack_loss_recovered'")
     expect(source).toContain("'offline_tamper_rejected'")
     expect(source).toContain("schema_version: 'openworkproof-dsh-preflight/0.1'")
     expect(source).toContain('core_revision:')
     expect(source).toContain('plugin_revision:')
+    expect(source).toContain('core_artifact_sha256:')
+    expect(source).toContain("['-m', 'venv'")
+    expect(source).toContain("['-m', 'pip', 'install', coreArtifact]")
     expect(source).toContain('written preflight manifest did not verify')
+    expect(source).toContain('drop-first-action-response.mjs')
+  })
+
+  it('requires an exact OpenWorkProof wheel beside the plugin tarball', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'owp-preflight-input-'))
+    const pluginArtifact = join(directory, 'plugin.tgz')
+    writeFileSync(pluginArtifact, '')
+
+    expect(() =>
+      execFileSync('node', ['scripts/live-preflight.mjs', pluginArtifact], {
+        encoding: 'utf8',
+      }),
+    ).toThrow(/packed OpenWorkProof wheel is required/)
   })
 })

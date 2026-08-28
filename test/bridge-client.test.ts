@@ -48,6 +48,12 @@ describe('BridgeClient', () => {
     },
   )
 
+  it('fails closed before buffering an oversized unterminated bridge line', async () => {
+    await expect(BridgeClient.start(config('oversized-no-newline'))).rejects.toThrow(
+      'OWP_BRIDGE_LINE_TOO_LARGE',
+    )
+  })
+
   it.each(['audit', 'enforce'] as const)(
     'requires an explicit case directory in active %s mode',
     (mode) => {

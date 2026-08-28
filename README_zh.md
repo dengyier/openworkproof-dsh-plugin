@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-本仓库目前是本地开发者预览候选：
+本仓库目前是尚未公开发布的外部发行候选：
 
 ```text
 插件: 0.1.0，尚未发布 npm
@@ -16,9 +16,9 @@ customer_adoption: not_evidenced
 deepseek_endorsement: not_evidenced
 ```
 
-本地预检已经证明：打包后的插件可装入全新精确版本 profile，Enforce 会阻断原生修改
-工具，OWP 闭合参数不会夹带任意执行控制，一次性真实 OWP 交付夹具能离线验证并拒绝
-篡改。这不等于外部复现、生产使用、客户采用或 DeepSeek 官方背书。
+本地预检会把精确插件 tarball 和 OpenWorkProof wheel 安装到全新环境，驱动真实 Harness
+工具调用、外部 Verifier、宿主重启、组合交付离线复核和篡改拒绝，并生成绑定两个产物与
+仓库 revision 的清单。这不等于外部复现、生产使用、客户采用或 DeepSeek 官方背书。
 
 ## 为什么需要它
 
@@ -37,8 +37,8 @@ Audit 是默认模式。它观察 Harness 工具链并由 Python bridge 签署
 
 ### Enforce
 
-Enforce 必须显式启用。它阻断原生 `write`、`edit` 和不受限 `bash`，只提供两个有后果
-的 OWP 工具：
+Enforce 必须显式启用。它阻断已知原生修改面 `write`、`edit`、`bash`、`pwsh`、
+`str_replace_editor`、`cordis_define` 和 `cordis_run`，只提供两个有后果的 OWP 工具：
 
 - `owp_apply_patch`：执行一次已授权、路径受限的补丁；
 - `owp_run_tests`：通过外部 Verifier 边界运行冻结测试 profile。
@@ -76,11 +76,14 @@ case 目录不得包含 Manager、Verifier 或 Acceptor 私钥。通用 case 初
 
 ```bash
 node scripts/live-preflight.mjs \
-  dist/openworkproof-dsh-plugin-0.1.0.tgz
+  dist/openworkproof-dsh-plugin-0.1.0.tgz \
+  /absolute/path/openworkproof-1.4.0-py3-none-any.whl \
+  dist/preflight-manifest.json
 ```
 
-脚本把打包产物安装进临时 `DSH_HOME`，检查实际 profile、打包后的策略与工具连接面，并
-运行真实的一次性 OWP 交付夹具。退出时删除临时 profile；不会发布包，也不访问远端服务。
+脚本把两个打包产物安装进临时全新环境，检查实际 profile，跨进程重启驱动真实 Harness
+动作与外部 Verifier，在第二个进程验证组合交付并拒绝篡改，最后写入绑定 revision 的
+清单。退出时删除临时 profile；不会发布包，也不访问远端服务。
 
 ## 用户命令
 
@@ -101,7 +104,7 @@ case 打开后提供：
 `/owp-export` 导出可完成离线回放的 customer-private 证据包。请在另一个进程中复核：
 
 ```bash
-owp audit-replay /absolute/path/to/export
+owp dsh-delivery-verify /absolute/path/to/export
 ```
 
 ```text

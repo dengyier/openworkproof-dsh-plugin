@@ -16,6 +16,10 @@ lines.on('line', (line) => {
     process.stdout.write('not-json\n')
     return
   }
+  if (mode === 'oversized-no-newline') {
+    process.stdout.write('a'.repeat(1_048_577))
+    return
+  }
   const response = {
     schema_version: 'openworkproof-dsh-bridge/0.1',
     request_id: request.request_id,

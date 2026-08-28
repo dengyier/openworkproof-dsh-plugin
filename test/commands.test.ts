@@ -8,7 +8,7 @@ const EXPORT_DIGEST = 'e'.repeat(64)
 
 class FakeBridge {
   readonly calls: Array<{ messageType: string; payload: unknown }> = []
-  verifyStatus: 'ok' | 'unknown' = 'ok'
+  verifyStatus: 'ok' | 'denied' | 'unknown' = 'ok'
 
   async call(messageType: string, payload: unknown): Promise<unknown> {
     this.calls.push({ messageType, payload })
@@ -20,6 +20,15 @@ class FakeBridge {
           result_digest: 'a'.repeat(64),
           reason_code:
             this.verifyStatus === 'ok' ? null : 'ARTIFACT_READ_UNAVAILABLE',
+        },
+      }
+    }
+    if (messageType === 'acceptance_draft') {
+      return {
+        message_type: 'acceptance_draft_result',
+        payload: {
+          status: 'ok',
+          result_digest: 'b'.repeat(64),
         },
       }
     }
@@ -90,14 +99,14 @@ describe('OWP human commands', () => {
 
   it('verifies the exact correlated patch receipt and records the result', async () => {
     const bridge = new FakeBridge()
-    const recorded: string[] = []
+    const recorded: Array<{ status: string; digest?: string }> = []
     const definitions = createOwpCommands(bridge, {
       caseId: CASE_ID,
       caseDirectory: '/private/case',
       language: 'en',
       state: () => ({ status: 'CORRELATED', gapCodes: [] }),
       patchReceiptDigest: () => 'd'.repeat(64),
-      recordVerification: (digest) => recorded.push(digest),
+      recordVerification: (result) => recorded.push(result),
     })
     const command = definitions.find(({ name }) => name === 'owp-verify')!
 
@@ -114,7 +123,41 @@ describe('OWP human commands', () => {
     ])
     expect(result.kind).toBe('success')
     expect(result.text).toContain('VERIFIED')
-    expect(recorded).toEqual(['a'.repeat(64)])
+    expect(recorded).toEqual([
+      { status: 'VERIFIED', digest: 'a'.repeat(64) },
+    ])
+  })
+
+  it('accepts an explicit patch receipt digest after a host restart', async () => {
+    const bridge = new FakeBridge()
+    const recorded: Array<{ receipt: string; status: string; digest?: string }> = []
+    const definitions = createOwpCommands(bridge, {
+      caseId: CASE_ID,
+      caseDirectory: '/private/case',
+      language: 'en',
+      state: () => ({ status: 'UNKNOWN', gapCodes: [] }),
+      recordVerification: (result, receipt) =>
+        recorded.push({ receipt, ...result }),
+    })
+    const command = definitions.find(({ name }) => name === 'owp-verify')!
+
+    const result = await command.handler(invocation('d'.repeat(64)))
+
+    expect(result.kind).toBe('success')
+    expect(bridge.calls[0]).toEqual({
+      messageType: 'verify_request',
+      payload: {
+        case_id: CASE_ID,
+        action_receipt_digest: 'd'.repeat(64),
+      },
+    })
+    expect(recorded).toEqual([
+      {
+        receipt: 'd'.repeat(64),
+        status: 'VERIFIED',
+        digest: 'a'.repeat(64),
+      },
+    ])
   })
 
   it('does not request verification without an exact patch receipt', async () => {
@@ -138,14 +181,14 @@ describe('OWP human commands', () => {
   it('does not upgrade an UNKNOWN verification result to VERIFIED', async () => {
     const bridge = new FakeBridge()
     bridge.verifyStatus = 'unknown'
-    const recorded: string[] = []
+    const recorded: Array<{ status: string; digest?: string; reason?: string }> = []
     const definitions = createOwpCommands(bridge, {
       caseId: CASE_ID,
       caseDirectory: '/private/case',
       language: 'en',
       state: () => ({ status: 'CORRELATED', gapCodes: [] }),
       patchReceiptDigest: () => 'd'.repeat(64),
-      recordVerification: (digest) => recorded.push(digest),
+      recordVerification: (result) => recorded.push(result),
     })
     const command = definitions.find(({ name }) => name === 'owp-verify')!
 
@@ -154,7 +197,40 @@ describe('OWP human commands', () => {
     expect(result.kind).toBe('error')
     expect(result.text).toContain('ARTIFACT_READ_UNAVAILABLE')
     expect(result.text).not.toContain('AWAITING HUMAN ACCEPTANCE')
-    expect(recorded).toEqual([])
+    expect(recorded).toEqual([
+      {
+        status: 'UNKNOWN',
+        digest: 'a'.repeat(64),
+        reason: 'ARTIFACT_READ_UNAVAILABLE',
+      },
+    ])
+  })
+
+  it('persists REFUTED with its verification digest and reason', async () => {
+    const bridge = new FakeBridge()
+    bridge.verifyStatus = 'denied'
+    const recorded: Array<{ status: string; digest?: string; reason?: string }> = []
+    const definitions = createOwpCommands(bridge, {
+      caseId: CASE_ID,
+      caseDirectory: '/private/case',
+      language: 'en',
+      state: () => ({ status: 'CORRELATED', gapCodes: [] }),
+      patchReceiptDigest: () => 'd'.repeat(64),
+      recordVerification: (result) => recorded.push(result),
+    })
+
+    const result = await definitions
+      .find(({ name }) => name === 'owp-verify')!
+      .handler(invocation())
+
+    expect(result.kind).toBe('error')
+    expect(recorded).toEqual([
+      {
+        status: 'REFUTED',
+        digest: 'a'.repeat(64),
+        reason: 'ARTIFACT_READ_UNAVAILABLE',
+      },
+    ])
   })
 
   it('exports through the closed bridge request and returns offline verification instructions', async () => {
@@ -163,7 +239,11 @@ describe('OWP human commands', () => {
       caseId: CASE_ID,
       caseDirectory: '/private/case',
       language: 'en',
-      state: () => ({ status: 'CORRELATED', gapCodes: [] }),
+      state: () => ({
+        status: 'VERIFIED',
+        gapCodes: [],
+        verificationDigest: 'a'.repeat(64),
+      }),
     })
     const command = definitions.find(({ name }) => name === 'owp-export')!
 
@@ -171,17 +251,44 @@ describe('OWP human commands', () => {
 
     expect(bridge.calls).toEqual([
       {
+        messageType: 'acceptance_draft',
+        payload: {
+          case_id: CASE_ID,
+          verification_digest: 'a'.repeat(64),
+        },
+      },
+      {
         messageType: 'export_request',
         payload: {
           case_id: CASE_ID,
           destination: '/private/case.delivery',
+          verification_digest: 'a'.repeat(64),
+          acceptance_draft_digest: 'b'.repeat(64),
         },
       },
     ])
     expect(result).toMatchObject({ kind: 'success' })
     expect(result.text).toContain('/private/case.delivery')
     expect(result.text).toContain(EXPORT_DIGEST)
-    expect(result.text).toContain('owp audit-replay')
+    expect(result.text).toContain('owp dsh-delivery-verify')
+  })
+
+  it('refuses export before an exact VERIFIED result exists', async () => {
+    const bridge = new FakeBridge()
+    const definitions = createOwpCommands(bridge, {
+      caseId: CASE_ID,
+      caseDirectory: '/private/case',
+      language: 'en',
+      state: () => ({ status: 'CORRELATED', gapCodes: [] }),
+    })
+
+    const result = await definitions
+      .find(({ name }) => name === 'owp-export')!
+      .handler(invocation())
+
+    expect(result.kind).toBe('error')
+    expect(result.text).toContain('OWP_EXPORT_VERIFICATION_REQUIRED')
+    expect(bridge.calls).toEqual([])
   })
 
   it('renders evidence gaps without upgrading UNKNOWN to verified', async () => {

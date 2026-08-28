@@ -14,6 +14,8 @@ export const NATIVE_MUTATORS = new Set([
   'bash',
   'pwsh',
   'str_replace_editor',
+  'cordis_define',
+  'cordis_run',
 ])
 export const OWP_TOOLS = new Set(['owp_apply_patch', 'owp_run_tests'])
 
@@ -90,6 +92,9 @@ export class OwpPolicy {
     next: () => Promise<PreToolDecision>,
   ): Promise<PreToolDecision> {
     if (!OWP_TOOLS.has(exec.name)) return await next()
+    if (this.options.mode === 'audit') {
+      return { kind: 'deny', reason: 'OWP_AUDIT_EXECUTION_DISABLED' }
+    }
 
     const decision = await this.options.authorize({
       case_id: this.options.caseId,
@@ -104,6 +109,9 @@ export class OwpPolicy {
   }
 
   guard(exec: Readonly<ToolExecution>): string | undefined {
+    if (this.options.mode === 'audit' && OWP_TOOLS.has(exec.name)) {
+      return 'OWP_AUDIT_EXECUTION_DISABLED'
+    }
     if (
       this.options.mode === 'enforce' &&
       NATIVE_MUTATORS.has(exec.name)

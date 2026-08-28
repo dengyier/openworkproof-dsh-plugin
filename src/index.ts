@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { BridgeClient } from './bridge-client.js'
 import { COMPATIBILITY } from './compatibility.js'
 import { createOwpCommands } from './commands.js'
+import type { OwpVerificationRecord } from './commands.js'
 import { resolvePluginConfig } from './config.js'
 import { EvidenceCorrelator } from './evidence.js'
 import { OwpPolicy, parseAuthorizationResponse } from './policy.js'
@@ -32,7 +33,10 @@ export function createCompatibilityProbe() {
   } as const
 }
 
-function caseIdFromResponse(value: unknown): string {
+export function caseFromResponse(value: unknown): {
+  readonly caseId: string
+  readonly mode: 'audit' | 'enforce'
+} {
   if (
     value === null ||
     typeof value !== 'object' ||
@@ -47,11 +51,20 @@ function caseIdFromResponse(value: unknown): string {
     value.payload.status !== 'ok' ||
     !('result_digest' in value.payload) ||
     typeof value.payload.result_digest !== 'string' ||
-    !/^[0-9a-f]{64}$/u.test(value.payload.result_digest)
+    !/^[0-9a-f]{64}$/u.test(value.payload.result_digest) ||
+    !('case_mode' in value.payload) ||
+    (value.payload.case_mode !== 'audit' && value.payload.case_mode !== 'enforce')
   ) {
     throw new Error('OWP_CASE_OPEN_FAILED')
   }
-  return value.payload.result_digest
+  return {
+    caseId: value.payload.result_digest,
+    mode: value.payload.case_mode,
+  }
+}
+
+export function toolsEnabledForMode(mode: 'audit' | 'enforce'): boolean {
+  return mode === 'enforce'
 }
 
 export async function apply(
@@ -66,13 +79,15 @@ export async function apply(
   const disposers: Array<() => unknown> = []
   let correlator: EvidenceCorrelator | undefined
   let verifiedPatch:
-    | { readonly receiptDigest: string; readonly verificationDigest: string }
+    | { readonly receiptDigest: string; readonly verification: OwpVerificationRecord }
     | undefined
   try {
     const response = await bridge.call('case_open', {
       case_manifest_path: caseDirectory,
     })
-      const caseId = caseIdFromResponse(response)
+      const openedCase = caseFromResponse(response)
+      if (openedCase.mode !== config.mode) throw new Error('OWP_CASE_MODE_MISMATCH')
+      const caseId = openedCase.caseId
       const policy = new OwpPolicy({
         mode: config.mode,
         caseId,
@@ -103,8 +118,10 @@ export async function apply(
           correlator?.observeDurable(session, event)
         }),
       )
-      for (const definition of createOwpTools(bridge, policy, caseId)) {
-        disposers.push(ctx.tools.register(definition))
+      if (toolsEnabledForMode(config.mode)) {
+        for (const definition of createOwpTools(bridge, policy, caseId)) {
+          disposers.push(ctx.tools.register(definition))
+        }
       }
       for (const definition of createOwpCommands(bridge, {
         caseId,
@@ -112,34 +129,34 @@ export async function apply(
         language: config.language,
         patchReceiptDigest: () =>
           correlator?.latestReceiptFor('owp_apply_patch'),
-        recordVerification: (verificationDigest) => {
-          const receiptDigest = correlator?.latestReceiptFor('owp_apply_patch')
-          if (receiptDigest !== undefined) {
-            verifiedPatch = { receiptDigest, verificationDigest }
-          }
+        recordVerification: (verification, receiptDigest) => {
+          verifiedPatch = { receiptDigest, verification }
         },
         state: () => {
           const latest = correlator?.latestResult()
-          if (latest === undefined) return { status: 'UNKNOWN', gapCodes: [] }
-          const patchReceipt = correlator?.latestReceiptFor('owp_apply_patch')
-          const verificationDigest =
+          const patchReceipt =
+            correlator?.latestReceiptFor('owp_apply_patch') ??
+            verifiedPatch?.receiptDigest
+          const verification =
             patchReceipt !== undefined &&
             verifiedPatch?.receiptDigest === patchReceipt
-              ? verifiedPatch.verificationDigest
+              ? verifiedPatch.verification
               : undefined
           return {
             status:
-              verificationDigest === undefined ? latest.status : 'VERIFIED',
-            gapCodes: latest.gapCodes,
-            ...(latest.observationDigest === undefined
+              verification === undefined
+                ? (latest?.status ?? 'UNKNOWN')
+                : verification.status,
+            gapCodes: latest?.gapCodes ?? [],
+            ...(latest?.observationDigest === undefined
               ? {}
               : { observationDigest: latest.observationDigest }),
-            ...(latest.receiptDigest === undefined
+            ...(latest?.receiptDigest === undefined
               ? {}
               : { receiptDigest: latest.receiptDigest }),
-            ...(verificationDigest === undefined
+            ...(verification?.digest === undefined
               ? {}
-              : { verificationDigest }),
+              : { verificationDigest: verification.digest }),
           }
         },
       })) {

@@ -14,13 +14,22 @@ export interface OwpCommandState {
   readonly verificationDigest?: string
 }
 
+export interface OwpVerificationRecord {
+  readonly status: 'VERIFIED' | 'REFUTED' | 'UNKNOWN'
+  readonly digest?: string
+  readonly reason?: string
+}
+
 export interface OwpCommandOptions {
   readonly caseId: string
   readonly caseDirectory: string
   readonly language: OwpPluginConfig['language']
   readonly state: () => OwpCommandState
   readonly patchReceiptDigest?: () => string | undefined
-  readonly recordVerification?: (digest: string) => void
+  readonly recordVerification?: (
+    result: OwpVerificationRecord,
+    receiptDigest: string,
+  ) => void
 }
 
 function statusLine(state: OwpCommandState, language: 'en' | 'zh-CN'): string {
@@ -70,6 +79,28 @@ function parseExportResponse(value: unknown): string | undefined {
     Array.isArray(value) ||
     !('message_type' in value) ||
     value.message_type !== 'export_result' ||
+    !('payload' in value) ||
+    value.payload === null ||
+    typeof value.payload !== 'object' ||
+    Array.isArray(value.payload) ||
+    !('status' in value.payload) ||
+    value.payload.status !== 'ok' ||
+    !('result_digest' in value.payload) ||
+    typeof value.payload.result_digest !== 'string' ||
+    !/^[0-9a-f]{64}$/u.test(value.payload.result_digest)
+  ) {
+    return undefined
+  }
+  return value.payload.result_digest
+}
+
+function parseAcceptanceDraftResponse(value: unknown): string | undefined {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    !('message_type' in value) ||
+    value.message_type !== 'acceptance_draft_result' ||
     !('payload' in value) ||
     value.payload === null ||
     typeof value.payload !== 'object' ||
@@ -157,8 +188,21 @@ export function createOwpCommands(
       options.language === 'zh-CN'
         ? '由 OpenWorkProof 独立回读并验证最新补丁交付'
         : 'Independently read back and verify the latest patch delivery',
-    async handler(): Promise<CommandResult> {
-      const receiptDigest = options.patchReceiptDigest?.()
+    input: {
+      hint:
+        options.language === 'zh-CN'
+          ? '可选：补丁 ActionReceipt 摘要'
+          : 'optional patch ActionReceipt digest',
+    },
+    async handler(invocation): Promise<CommandResult> {
+      const supplied = invocation.rawInput.trim()
+      if (supplied !== '' && !/^[0-9a-f]{64}$/u.test(supplied)) {
+        return {
+          kind: 'error',
+          text: 'OWP_VERIFY_RECEIPT_INVALID: ActionReceipt digest must be 64 lowercase hex characters.',
+        }
+      }
+      const receiptDigest = supplied || options.patchReceiptDigest?.()
       if (receiptDigest === undefined) {
         return {
           kind: 'error',
@@ -176,6 +220,16 @@ export function createOwpCommands(
       )
       if (response?.status !== 'ok' || response.digest === undefined) {
         const reason = response?.reason ?? 'OWP_VERIFY_FAILED'
+        if (response !== undefined) {
+          options.recordVerification?.(
+            {
+              status: response.status === 'denied' ? 'REFUTED' : 'UNKNOWN',
+              ...(response.digest === undefined ? {} : { digest: response.digest }),
+              ...(response.reason === undefined ? {} : { reason: response.reason }),
+            },
+            receiptDigest,
+          )
+        }
         return {
           kind: 'error',
           text:
@@ -184,7 +238,13 @@ export function createOwpCommands(
               : `${reason}: independent verification did not reach VERIFIED.`,
         }
       }
-      options.recordVerification?.(response.digest)
+      options.recordVerification?.(
+        {
+          status: 'VERIFIED',
+          digest: response.digest,
+        },
+        receiptDigest,
+      )
       return {
         kind: 'success',
         text:
@@ -207,6 +267,16 @@ export function createOwpCommands(
           : 'optional absolute output directory',
     },
     async handler(invocation): Promise<CommandResult> {
+      const state = options.state()
+      if (state.status !== 'VERIFIED' || state.verificationDigest === undefined) {
+        return {
+          kind: 'error',
+          text:
+            options.language === 'zh-CN'
+              ? 'OWP_EXPORT_VERIFICATION_REQUIRED：仅可导出已精确绑定的 VERIFIED 结果。'
+              : 'OWP_EXPORT_VERIFICATION_REQUIRED: export requires an exactly bound VERIFIED result.',
+        }
+      }
       const supplied = invocation.rawInput.trim()
       const destination = supplied || `${options.caseDirectory}.delivery`
       if (
@@ -223,9 +293,26 @@ export function createOwpCommands(
         }
       }
       const normalized = resolve(destination)
+      const acceptanceDraftDigest = parseAcceptanceDraftResponse(
+        await bridge.call('acceptance_draft', {
+          case_id: options.caseId,
+          verification_digest: state.verificationDigest,
+        }),
+      )
+      if (acceptanceDraftDigest === undefined) {
+        return {
+          kind: 'error',
+          text:
+            options.language === 'zh-CN'
+              ? 'OWP_ACCEPTANCE_BINDING_REQUIRED：尚未形成与该验证结果一致的验收绑定。'
+              : 'OWP_ACCEPTANCE_BINDING_REQUIRED: no acceptance binding matches this verification result.',
+        }
+      }
       const response = await bridge.call('export_request', {
         case_id: options.caseId,
         destination: normalized,
+        verification_digest: state.verificationDigest,
+        acceptance_draft_digest: acceptanceDraftDigest,
       })
       const digest = parseExportResponse(response)
       if (digest === undefined) {
@@ -237,7 +324,7 @@ export function createOwpCommands(
               : 'OWP_EXPORT_FAILED: bridge returned no verifiable export digest.',
         }
       }
-      const verify = `owp audit-replay ${JSON.stringify(normalized)}`
+      const verify = `owp dsh-delivery-verify ${JSON.stringify(normalized)}`
       return {
         kind: 'success',
         text:

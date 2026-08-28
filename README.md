@@ -7,7 +7,7 @@ acceptance to DeepSeek Harness code changes.
 
 ## Current status
 
-This repository is a local developer-preview candidate:
+This repository is an external-release candidate that has not been published:
 
 ```text
 plugin: 0.1.0, not published to npm
@@ -17,11 +17,12 @@ customer_adoption: not_evidenced
 deepseek_endorsement: not_evidenced
 ```
 
-A local preflight proves that the packed plugin loads into a clean exact-version
-profile, native mutators are denied in Enforce, the closed OWP tool payload is
-preserved, and a real disposable OWP delivery fixture verifies offline and
-rejects tampering. It is not external reproduction, production use, customer
-adoption, or DeepSeek endorsement.
+A local preflight installs the exact plugin tarball and OpenWorkProof wheel into
+fresh environments. It drives real Harness tool calls, an external Verifier,
+host restart, composed offline delivery verification, and tamper rejection.
+The generated manifest binds both artifacts and repository revisions. This is
+not external reproduction, production use, customer adoption, or DeepSeek
+endorsement.
 
 ## Why this exists
 
@@ -46,8 +47,9 @@ and never turns an action without prior authorization into an `ActionReceipt`.
 
 ### Enforce
 
-Enforce must be enabled explicitly. It denies native `write`, `edit`, and
-unrestricted `bash`, then exposes only two consequential tools:
+Enforce must be enabled explicitly. It denies the known native mutation
+surfaces `write`, `edit`, `bash`, `pwsh`, `str_replace_editor`,
+`cordis_define`, and `cordis_run`, then exposes only two consequential tools:
 
 - `owp_apply_patch`: applies one pre-authorized, bounded patch;
 - `owp_run_tests`: runs the frozen test profile through an external Verifier
@@ -88,13 +90,17 @@ workflow remain integration responsibilities in this V0.1 candidate.
 
 ```bash
 node scripts/live-preflight.mjs \
-  dist/openworkproof-dsh-plugin-0.1.0.tgz
+  dist/openworkproof-dsh-plugin-0.1.0.tgz \
+  /absolute/path/openworkproof-1.4.0-py3-none-any.whl \
+  dist/preflight-manifest.json
 ```
 
-The preflight installs the packed artifact into a temporary `DSH_HOME`, checks
-the effective profile, exercises the packed policy/tool seams, and runs the
-real disposable OWP delivery fixture. The temporary profile is removed on
-exit. No package is published and no remote service is contacted.
+The preflight installs both packed artifacts into temporary clean environments,
+checks the effective profile, exercises real Harness actions and an external
+Verifier across process restarts, verifies the composed delivery in a second
+process, rejects a tampered package, and writes a revision-bound manifest. The
+temporary profile is removed on exit. No package is published and no remote
+service is contacted.
 
 ## User commands
 
@@ -117,7 +123,7 @@ file exists.
 offline replay. Verify that package in a separate process with:
 
 ```bash
-owp audit-replay /absolute/path/to/export
+owp dsh-delivery-verify /absolute/path/to/export
 ```
 
 Verification and acceptance are deliberately separate:
