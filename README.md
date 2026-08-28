@@ -39,17 +39,21 @@ independently reviewable.
 
 ## Two modes
 
-### Audit
+### Not configured, then Audit
 
-Audit is the default. It observes the Harness tool pipeline and asks the Python
-bridge to sign an `ObservationRecord`. It does not block existing native tools
-and never turns an action without prior authorization into an `ActionReceipt`.
+The installed bundle is disabled by default and reports no evidence; treat that
+state as `NOT_CONFIGURED`. After an operator explicitly enables the plugin and
+provides a private case directory, Audit is the default operating mode. Audit
+observes the Harness tool pipeline and asks the Python bridge to sign an
+`ObservationRecord`. It does not block existing native tools and never turns an
+action without prior authorization into an `ActionReceipt`.
 
 ### Enforce
 
 Enforce must be enabled explicitly. It denies the known native mutation
 surfaces `write`, `edit`, `bash`, `pwsh`, `str_replace_editor`,
-`cordis_define`, and `cordis_run`, then exposes only two consequential tools:
+`cordis_define`, `cordis_run`, `cordis_stop`, and `cordis_undefine`, then
+exposes only two consequential tools:
 
 - `owp_apply_patch`: applies one pre-authorized, bounded patch;
 - `owp_run_tests`: runs the frozen test profile through an external Verifier
@@ -74,7 +78,8 @@ dsh plugin --profile owp-preview add \
 dsh --profile owp-preview --dump-config
 ```
 
-The default bundle is Audit. For an already prepared private case directory:
+The installed bundle is disabled (`NOT_CONFIGURED`). For an already prepared
+private case directory, explicitly apply the packaged Enforce profile:
 
 ```bash
 export OWP_CASE_DIRECTORY=/absolute/path/to/private-case

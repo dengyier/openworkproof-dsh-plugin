@@ -16,6 +16,8 @@ export const NATIVE_MUTATORS = new Set([
   'str_replace_editor',
   'cordis_define',
   'cordis_run',
+  'cordis_stop',
+  'cordis_undefine',
 ])
 export const OWP_TOOLS = new Set(['owp_apply_patch', 'owp_run_tests'])
 

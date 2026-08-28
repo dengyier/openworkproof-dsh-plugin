@@ -29,16 +29,18 @@ OpenWorkProof 不让 Agent 更聪明，而是让 Agent 声称完成的工作可�
 
 ## 两种模式
 
-### Audit
+### 未配置，再进入 Audit
 
-Audit 是默认模式。它观察 Harness 工具链并由 Python bridge 签署
-`ObservationRecord`，不阻断原生工具，也绝不会把没有事前授权的动作事后升级为
-`ActionReceipt`。
+安装后的 bundle 默认关闭，不产生证据；该状态必须视为 `NOT_CONFIGURED`。只有操作者显式
+启用插件并提供私有 case 目录后，Audit 才是默认运行模式。Audit 观察 Harness 工具链并由
+Python bridge 签署 `ObservationRecord`，不阻断原生工具，也绝不会把没有事前授权的动作
+事后升级为 `ActionReceipt`。
 
 ### Enforce
 
 Enforce 必须显式启用。它阻断已知原生修改面 `write`、`edit`、`bash`、`pwsh`、
-`str_replace_editor`、`cordis_define` 和 `cordis_run`，只提供两个有后果的 OWP 工具：
+`str_replace_editor`、`cordis_define`、`cordis_run`、`cordis_stop` 和
+`cordis_undefine`，只提供两个有后果的 OWP 工具：
 
 - `owp_apply_patch`：执行一次已授权、路径受限的补丁；
 - `owp_run_tests`：通过外部 Verifier 边界运行冻结测试 profile。
@@ -61,7 +63,8 @@ dsh plugin --profile owp-preview add \
 dsh --profile owp-preview --dump-config
 ```
 
-默认 bundle 为 Audit。对已经准备好的私有 case 目录启用 Enforce：
+安装后的 bundle 默认关闭（`NOT_CONFIGURED`）。对已经准备好的私有 case 目录显式启用
+Enforce：
 
 ```bash
 export OWP_CASE_DIRECTORY=/absolute/path/to/private-case

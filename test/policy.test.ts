@@ -33,6 +33,8 @@ describe('OwpPolicy', () => {
     'str_replace_editor',
     'cordis_define',
     'cordis_run',
+    'cordis_stop',
+    'cordis_undefine',
   ])(
     'denies native mutator %s in enforce mode',
     (name) => {
