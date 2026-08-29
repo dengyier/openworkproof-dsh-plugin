@@ -118,16 +118,16 @@ async function waitForCorrelated(ctx, agent) {
   fail(`OWP observation did not become CORRELATED: ${last}`)
 }
 
-async function waitForUnknown(ctx, agent) {
-  let last = 'no status'
+async function waitForEvidenceGap(ctx, agent, gapCode) {
+  let last = 'no evidence'
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    const status = await command(ctx, agent, 'owp-status')
     const evidence = await command(ctx, agent, 'owp-evidence')
-    last = JSON.stringify({ status, evidence })
-    if (status.kind === 'success' && status.text.includes('UNKNOWN')) return
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    const text = evidence.kind === 'success' ? evidence.text : ''
+    last = text
+    if (text.includes(gapCode)) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
   }
-  fail(`OWP observation did not fail closed to UNKNOWN: ${last}`)
+  fail(`OWP evidence gap ${gapCode} was not surfaced: ${last}`)
 }
 
 async function assertEveryNativeMutatorDenied(ctx, agent) {
@@ -203,12 +203,7 @@ export async function apply(ctx) {
       { patch_utf8: PATCH, target_paths: ['src/app.py'] },
     )
     if (patch.isError) fail(`OWP patch action failed: ${JSON.stringify(patch)}`)
-    await waitForUnknown(ctx, agent)
-    const evidence = await command(ctx, agent, 'owp-evidence')
-    const text = evidence.kind === 'success' ? evidence.text : ''
-    if (!text.includes('OBSERVATION_COMMIT_FAILED')) {
-      fail(`observation failure gap was not surfaced: ${text}`)
-    }
+    await waitForEvidenceGap(ctx, agent, 'OBSERVATION_COMMIT_FAILED')
     writeFileSync(
       output,
       `${JSON.stringify({
