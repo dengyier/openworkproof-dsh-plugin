@@ -19,6 +19,8 @@ export type EvidenceGapCode =
   | 'DURABLE_RESULT_MISSING'
   | 'EVENT_SEQUENCE_CONFLICT'
   | 'OUT_OF_BAND_EXECUTION'
+  | 'OBSERVATION_COMMIT_FAILED'
+  | 'HOST_VERSION_INCOMPATIBLE'
 
 export interface CorrelationResult {
   readonly status: 'CORRELATED' | 'UNKNOWN'
@@ -44,6 +46,8 @@ export interface EvidenceCorrelatorOptions {
   readonly sessionId?: string
   readonly clock?: () => Date
   readonly nonce?: () => string
+  readonly hostVersion?: string
+  readonly hostIncompatible?: boolean
 }
 
 function resultCallId(event: SessionEvent<'tool/result'>): string | undefined {
@@ -113,8 +117,14 @@ function parseObservationDigest(value: unknown): string | undefined {
 
 export class EvidenceCorrelator {
   private readonly options: Required<
-    Pick<EvidenceCorrelatorOptions, 'bridge' | 'caseId' | 'clock' | 'nonce'>
-  > & { readonly sessionId: string }
+    Pick<
+      EvidenceCorrelatorOptions,
+      'bridge' | 'caseId' | 'clock' | 'nonce' | 'hostVersion'
+    >
+  > & {
+    readonly sessionId: string
+    readonly hostIncompatible: boolean
+  }
   private readonly states = new Map<string, CorrelationState>()
   private readonly pending = new Map<string, Promise<CorrelationResult>>()
   private readonly completed = new Map<string, CorrelationResult>()
@@ -126,6 +136,8 @@ export class EvidenceCorrelator {
       sessionId: options.sessionId ?? 'dsh-session-unavailable',
       clock: options.clock ?? (() => new Date()),
       nonce: options.nonce ?? (() => randomBytes(32).toString('hex')),
+      hostVersion: options.hostVersion ?? 'unknown',
+      hostIncompatible: options.hostIncompatible ?? false,
     }
   }
 
@@ -270,6 +282,7 @@ export class EvidenceCorrelator {
     }
     if (state.callEvent === undefined) state.gaps.add('DURABLE_CALL_MISSING')
     if (state.resultEvent === undefined) state.gaps.add('DURABLE_RESULT_MISSING')
+    if (this.options.hostIncompatible) state.gaps.add('HOST_VERSION_INCOMPATIBLE')
     this.validate(state)
     const action = receiptFromResult(state.liveResult)
     const exactPair =
@@ -294,13 +307,13 @@ export class EvidenceCorrelator {
       state.exec,
       this.options.sessionId,
     )
-    const gapCodes = [...state.gaps].sort()
+    const preCommitGapCodes = [...state.gaps].sort()
     const response = await this.options.bridge.call('observation_commit', {
       case_id: this.options.caseId,
       observation: {
         schema_version: 'openworkproof-dsh-observation/0.1',
         host: 'deepseek-harness',
-        host_version: '0.1.1-rc.2',
+        host_version: this.options.hostVersion,
         adapter_version: '0.1.0',
         execution: identity,
         authorization_status: authorizationStatus,
@@ -308,13 +321,20 @@ export class EvidenceCorrelator {
         durable_call_sequence: hasPair ? state.callEvent?.seq ?? null : null,
         durable_result_sequence: hasPair ? state.resultEvent?.seq ?? null : null,
         receipt_digest: receiptDigest ?? null,
-        evidence_gap_codes: gapCodes,
+        evidence_gap_codes: preCommitGapCodes,
         observed_at: this.options.clock().toISOString().replace(/\.\d{3}Z$/u, 'Z'),
         nonce: this.options.nonce(),
       },
     })
     const observationDigest = parseObservationDigest(response)
-    const correlated = gapCodes.length === 0 && receiptDigest !== undefined
+    if (observationDigest === undefined) {
+      state.gaps.add('OBSERVATION_COMMIT_FAILED')
+    }
+    const gapCodes = [...state.gaps].sort()
+    const correlated =
+      gapCodes.length === 0 &&
+      receiptDigest !== undefined &&
+      observationDigest !== undefined
     return {
       status: correlated ? 'CORRELATED' : 'UNKNOWN',
       ...(correlated ? { receiptDigest } : {}),

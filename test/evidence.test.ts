@@ -27,6 +27,17 @@ class FakeBridge {
   }
 }
 
+class ConfigurableBridge extends FakeBridge {
+  constructor(private readonly response: unknown) {
+    super()
+  }
+
+  override async call(messageType: string, payload: unknown): Promise<unknown> {
+    this.calls.push({ messageType, payload })
+    return this.response
+  }
+}
+
 function execution(
   callId = 'call-1',
   options: { parent?: ToolExecutionToken; sessionId?: string } = {},
@@ -264,4 +275,80 @@ describe('EvidenceCorrelator', () => {
     })
     expect(bridge.calls).toHaveLength(1)
   })
+
+  it.each([
+    [
+      'RECEIPT_BINDING_MISSING',
+      {
+        message_type: 'observation_result',
+        payload: {
+          status: 'denied',
+          reason_code: 'RECEIPT_BINDING_MISSING',
+          error_kind: 'protocol_denial',
+          result_digest: null,
+        },
+      },
+    ],
+    [
+      'OBSERVATION_COMMIT_FAILED',
+      {
+        message_type: 'observation_result',
+        payload: {
+          status: 'error',
+          reason_code: 'OBSERVATION_COMMIT_FAILED',
+          error_kind: 'operational_failure',
+          result_digest: null,
+        },
+      },
+    ],
+    [
+      'missing result_digest',
+      {
+        message_type: 'observation_result',
+        payload: { status: 'ok' },
+      },
+    ],
+    [
+      'malformed result_digest',
+      {
+        message_type: 'observation_result',
+        payload: { status: 'ok', result_digest: 'not-a-sha256' },
+      },
+    ],
+    [
+      'wrong message_type',
+      {
+        message_type: 'error',
+        payload: {
+          status: 'error',
+          reason_code: 'HANDLER_FAILED',
+          error_kind: 'operational_failure',
+          result_digest: null,
+        },
+      },
+    ],
+  ])(
+    'fails closed to UNKNOWN when Core returns %s instead of a valid commit',
+    async (_kind, response) => {
+      const bridge = new ConfigurableBridge(response)
+      const correlator = new EvidenceCorrelator({
+        bridge,
+        caseId: CASE_ID,
+        clock: () => new Date('2026-08-26T00:00:00Z'),
+        nonce: () => 'b'.repeat(64),
+      })
+      const exec = execution()
+      correlator.observeLive(exec, successResult())
+      correlator.observeDurable(session(), toolCallEvent(10))
+      correlator.observeDurable(session(), toolResultEvent(11))
+
+      const result = await correlator.flush('call-1')
+
+      expect(result.status).toBe('UNKNOWN')
+      expect(result.receiptDigest).toBeUndefined()
+      expect(result.observationDigest).toBeUndefined()
+      expect(result.gapCodes).toContain('OBSERVATION_COMMIT_FAILED')
+      expect(correlator.latestReceiptFor('owp_run_tests')).toBeUndefined()
+    },
+  )
 })

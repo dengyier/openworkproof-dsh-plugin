@@ -269,6 +269,70 @@ try {
     },
   )
   if (!existsSync(ackLossMarker)) fail('commit acknowledgement loss was not injected')
+  const observationDenyMarker = join(temporaryHome, 'observation-deny.marker')
+  const observationFailResultPath = join(temporaryHome, 'host-observation-fail.json')
+  const observationFailOverlay = join(temporaryHome, 'owp-observation-fail.patch.yml')
+  const observationFailEnvironment = {
+    ...environment,
+    DSH_HOME: join(temporaryHome, 'observation-fail-dsh-home'),
+  }
+  run(
+    'pnpm',
+    ['exec', 'dsh', 'plugin', '--profile', 'headless', 'add', artifact],
+    { env: observationFailEnvironment },
+  )
+  run(
+    'pnpm',
+    [
+      'exec',
+      'dsh',
+      'plugin',
+      '--profile',
+      'headless',
+      'add',
+      join(pluginRoot, 'scripts', 'preflight-driver'),
+    ],
+    { env: observationFailEnvironment },
+  )
+  writeFileSync(
+    observationFailOverlay,
+    overlayLines(process.execPath, [
+      join(pluginRoot, 'scripts', 'deny-observation-response.mjs'),
+      python,
+      ...bridgeArgs,
+    ]).join('\n'),
+  )
+  run(
+    'pnpm',
+    [
+      'exec',
+      'dsh',
+      '--profile',
+      'headless',
+      '--patch',
+      observationFailOverlay,
+      'owp preflight',
+    ],
+    {
+      env: {
+        ...observationFailEnvironment,
+        OWP_OBSERVATION_DENY_MARKER: observationDenyMarker,
+        OWP_CASE_DIRECTORY: caseRoot,
+        OWP_PREFLIGHT_DRIVER: '1',
+        OWP_PREFLIGHT_RESULT: observationFailResultPath,
+        OWP_PREFLIGHT_EXPORT: exportRoot,
+        OWP_PREFLIGHT_PHASE: 'observation-fail',
+        OWP_PREFLIGHT_SESSION_ID: 'dsh-e2e-observation-fail',
+      },
+    },
+  )
+  if (!existsSync(observationDenyMarker)) fail('observation denial was not injected')
+  const observationFailResult = JSON.parse(
+    readFileSync(observationFailResultPath, 'utf8'),
+  )
+  if (observationFailResult.observation_failed_closed !== true) {
+    fail('observation commit failure did not fail closed')
+  }
   run(
     'pnpm',
     ['exec', 'dsh', '--profile', 'headless', '--patch', overlay, 'owp preflight'],
@@ -334,12 +398,18 @@ try {
   )
   if (!existsSync(verifyResultPath)) fail('real DSH host emitted no verify result')
   const verifyResult = JSON.parse(readFileSync(verifyResultPath, 'utf8'))
-  const hostResult = { ...patchResult, ...testsResult, ...verifyResult }
+  const hostResult = {
+    ...patchResult,
+    ...testsResult,
+    ...verifyResult,
+    ...observationFailResult,
+  }
   for (const field of [
     'native_mutator_denied',
     'action_committed',
     'tests_committed',
     'observation_correlated',
+    'observation_failed_closed',
     'verification_bound',
     'export_created',
   ]) {
@@ -394,6 +464,7 @@ try {
       'native_mutator_denied',
       'authorized_owp_action',
       'commit_ack_loss_recovered',
+      'observation_commit_failed_closed',
       'authorized_owp_test',
       'real_external_verifier_process',
       'observation_correlated',

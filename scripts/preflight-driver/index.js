@@ -13,6 +13,18 @@ const PATCH = [
   '',
 ].join('\n')
 
+const NATIVE_MUTATORS = [
+  'write',
+  'edit',
+  'bash',
+  'pwsh',
+  'str_replace_editor',
+  'cordis_define',
+  'cordis_run',
+  'cordis_stop',
+  'cordis_undefine',
+]
+
 function fail(message) {
   throw new Error(message)
 }
@@ -106,6 +118,38 @@ async function waitForCorrelated(ctx, agent) {
   fail(`OWP observation did not become CORRELATED: ${last}`)
 }
 
+async function waitForUnknown(ctx, agent) {
+  let last = 'no status'
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const status = await command(ctx, agent, 'owp-status')
+    const evidence = await command(ctx, agent, 'owp-evidence')
+    last = JSON.stringify({ status, evidence })
+    if (status.kind === 'success' && status.text.includes('UNKNOWN')) return
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  fail(`OWP observation did not fail closed to UNKNOWN: ${last}`)
+}
+
+async function assertEveryNativeMutatorDenied(ctx, agent) {
+  for (const name of NATIVE_MUTATORS) {
+    const result = await ctx.tools.execute({
+      callId: `native-${name}-1`,
+      name,
+      arguments: {},
+      agent,
+      signal: new AbortController().signal,
+    })
+    const denied =
+      result.isError &&
+      result.content.some(
+        (item) =>
+          item.type === 'text' && item.text.includes('OWP_NATIVE_MUTATOR_DENIED'),
+      )
+    if (!denied) fail(`native mutator ${name} was not denied in enforce mode`)
+  }
+  return true
+}
+
 export async function apply(ctx) {
   if (process.env.OWP_PREFLIGHT_DRIVER !== '1') return
   const output = process.env.OWP_PREFLIGHT_RESULT
@@ -149,6 +193,34 @@ export async function apply(ctx) {
     return
   }
 
+  if (phase === 'observation-fail') {
+    const patch = await executeDurably(
+      ctx,
+      agent,
+      'patch-1',
+      'patch-1',
+      'owp_apply_patch',
+      { patch_utf8: PATCH, target_paths: ['src/app.py'] },
+    )
+    if (patch.isError) fail(`OWP patch action failed: ${JSON.stringify(patch)}`)
+    await waitForUnknown(ctx, agent)
+    const evidence = await command(ctx, agent, 'owp-evidence')
+    const text = evidence.kind === 'success' ? evidence.text : ''
+    if (!text.includes('OBSERVATION_COMMIT_FAILED')) {
+      fail(`observation failure gap was not surfaced: ${text}`)
+    }
+    writeFileSync(
+      output,
+      `${JSON.stringify({
+        status: 'PASS',
+        phase: 'observation-fail',
+        observation_failed_closed: true,
+      })}\n`,
+    )
+    setTimeout(() => process.exit(0), 0)
+    return
+  }
+
   let patchReceipt = process.env.OWP_PATCH_RECEIPT_DIGEST
   let nativeMutatorDenied = false
   if (phase !== 'tests') {
@@ -166,19 +238,7 @@ export async function apply(ctx) {
     if (typeof patchReceipt !== 'string') {
       fail('patch receipt digest is unavailable')
     }
-    const native = await ctx.tools.execute({
-      callId: 'native-write-1',
-      name: 'write',
-      arguments: {},
-      agent,
-      signal: new AbortController().signal,
-    })
-    nativeMutatorDenied =
-      native.isError &&
-      native.content.some(
-        (item) =>
-          item.type === 'text' && item.text.includes('OWP_NATIVE_MUTATOR_DENIED'),
-      )
+    nativeMutatorDenied = await assertEveryNativeMutatorDenied(ctx, agent)
     if (phase === 'patch') {
       writeFileSync(
         output,

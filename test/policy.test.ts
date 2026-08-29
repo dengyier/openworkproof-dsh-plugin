@@ -4,10 +4,28 @@ import type {
 } from '@deepseek-ai/dsh-tools'
 import { describe, expect, it } from 'vitest'
 
-import { OwpPolicy } from '../src/policy.js'
+import { NATIVE_MUTATORS, OWP_TOOLS, OwpPolicy } from '../src/policy.js'
 
 const CASE_ID = 'c'.repeat(64)
 const DECISION_TOKEN = 'd'.repeat(64)
+
+const ALL_NATIVE_MUTATORS = [
+  'write',
+  'edit',
+  'bash',
+  'pwsh',
+  'str_replace_editor',
+  'cordis_define',
+  'cordis_run',
+  'cordis_stop',
+  'cordis_undefine',
+] as const
+
+const CLOSED_TOOL_SET = [
+  'owp_apply_patch',
+  'owp_run_tests',
+  ...ALL_NATIVE_MUTATORS,
+] as const
 
 function execution(
   name: string,
@@ -25,17 +43,14 @@ function execution(
 }
 
 describe('OwpPolicy', () => {
-  it.each([
-    'write',
-    'edit',
-    'bash',
-    'pwsh',
-    'str_replace_editor',
-    'cordis_define',
-    'cordis_run',
-    'cordis_stop',
-    'cordis_undefine',
-  ])(
+  it('keeps the OWP tool and native mutator sets a single closed union', () => {
+    expect([...OWP_TOOLS, ...NATIVE_MUTATORS].sort()).toEqual(
+      [...CLOSED_TOOL_SET].sort(),
+    )
+    expect(NATIVE_MUTATORS.size).toBe(ALL_NATIVE_MUTATORS.length)
+  })
+
+  it.each([...ALL_NATIVE_MUTATORS])(
     'denies native mutator %s in enforce mode',
     (name) => {
       const policy = new OwpPolicy({
@@ -52,19 +67,22 @@ describe('OwpPolicy', () => {
     },
   )
 
-  it('observes rather than blocks native mutators in audit mode', () => {
-    const policy = new OwpPolicy({
-      mode: 'audit',
-      caseId: CASE_ID,
-      sessionId: 'session-1',
-      authorize: async () => ({
-        kind: 'allow',
-        decisionToken: DECISION_TOKEN,
-      }),
-    })
+  it.each([...ALL_NATIVE_MUTATORS])(
+    'observes rather than blocks native mutator %s in audit mode',
+    (name) => {
+      const policy = new OwpPolicy({
+        mode: 'audit',
+        caseId: CASE_ID,
+        sessionId: 'session-1',
+        authorize: async () => ({
+          kind: 'allow',
+          decisionToken: DECISION_TOKEN,
+        }),
+      })
 
-    expect(policy.guard(execution('write'))).toBeUndefined()
-  })
+      expect(policy.guard(execution(name))).toBeUndefined()
+    },
+  )
 
   it('never authorizes or executes OWP mutation tools in audit mode', async () => {
     let authorizationCalls = 0

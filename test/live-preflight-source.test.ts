@@ -19,7 +19,9 @@ describe('packed live preflight', () => {
     expect(source).toContain("'real_dsh_host_tool_call'")
     expect(source).toContain("'bound_verification'")
     expect(source).toContain("'commit_ack_loss_recovered'")
+    expect(source).toContain("'observation_commit_failed_closed'")
     expect(source).toContain("'offline_tamper_rejected'")
+    expect(source).toContain('deny-observation-response.mjs')
     expect(source).toContain("schema_version: 'openworkproof-dsh-preflight/0.1'")
     expect(source).toContain('core_revision:')
     expect(source).toContain('plugin_revision:')
@@ -28,6 +30,29 @@ describe('packed live preflight', () => {
     expect(source).toContain("['-m', 'pip', 'install', coreArtifact]")
     expect(source).toContain('written preflight manifest did not verify')
     expect(source).toContain('drop-first-action-response.mjs')
+  })
+
+  it('covers every native mutator and the observation failure injection', async () => {
+    const driver = await readFile(
+      new URL('../scripts/preflight-driver/index.js', import.meta.url),
+      'utf8',
+    )
+
+    for (const mutator of [
+      'write',
+      'edit',
+      'bash',
+      'pwsh',
+      'str_replace_editor',
+      'cordis_define',
+      'cordis_run',
+      'cordis_stop',
+      'cordis_undefine',
+    ]) {
+      expect(driver).toContain(`'${mutator}'`)
+    }
+    expect(driver).toContain('observation-fail')
+    expect(driver).toContain('OBSERVATION_COMMIT_FAILED')
   })
 
   it('requires an exact OpenWorkProof wheel beside the plugin tarball', () => {

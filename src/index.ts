@@ -6,6 +6,7 @@ import { createOwpCommands } from './commands.js'
 import type { OwpVerificationRecord } from './commands.js'
 import { resolvePluginConfig } from './config.js'
 import { EvidenceCorrelator } from './evidence.js'
+import { checkHostCompatibility, detectHostVersion } from './host-version.js'
 import { OwpPolicy, parseAuthorizationResponse } from './policy.js'
 import { createOwpTools } from './tools.js'
 
@@ -19,6 +20,12 @@ export { OwpPolicy } from './policy.js'
 export { createOwpTools } from './tools.js'
 export { EvidenceCorrelator } from './evidence.js'
 export { createOwpCommands } from './commands.js'
+export {
+  SUPPORTED_HOST_VERSIONS,
+  checkHostCompatibility,
+  detectHostVersion,
+} from './host-version.js'
+export type { HostCompatibility } from './host-version.js'
 
 export const inject = ['tools', 'commands'] as const
 
@@ -75,7 +82,12 @@ export async function apply(
   if (!config.enabled) return async () => undefined
   const caseDirectory = config.caseDirectory
   if (caseDirectory === undefined) throw new Error('OWP_CASE_DIRECTORY_REQUIRED')
-  const bridge = await BridgeClient.start(config)
+  const hostVersion = detectHostVersion()
+  const hostCompatibility = checkHostCompatibility(hostVersion)
+  if (config.mode === 'enforce' && !hostCompatibility.compatible) {
+    throw new Error('OWP_HOST_VERSION_INCOMPATIBLE')
+  }
+  const bridge = await BridgeClient.start(config, hostVersion)
   const disposers: Array<() => unknown> = []
   let correlator: EvidenceCorrelator | undefined
   let verifiedPatch:
@@ -101,6 +113,8 @@ export async function apply(
         bridge,
         caseId,
         sessionId: bridge.sessionIdentifier,
+        hostVersion: hostVersion ?? 'unknown',
+        hostIncompatible: !hostCompatibility.compatible,
       })
       disposers.push(
         ctx.on('tools/pre-execute', async (exec, next) =>

@@ -3,6 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 
 import type { OwpPluginConfig } from './config.js'
 import { COMPATIBILITY } from './compatibility.js'
+import { detectHostVersion } from './host-version.js'
 
 const MAX_LINE_BYTES = 1_048_576
 const EXPECTED = COMPATIBILITY
@@ -10,7 +11,7 @@ const EXPECTED = COMPATIBILITY
 export interface BridgeReady {
   readonly bridgeVersion: typeof EXPECTED.bridgeVersion
   readonly openworkproofVersion: typeof EXPECTED.openworkproofVersion
-  readonly hostVersion: typeof EXPECTED.hostVersion
+  readonly hostVersion: string
 }
 
 interface PendingRequest {
@@ -57,6 +58,7 @@ export class BridgeClient {
   private readonly child: ChildProcessWithoutNullStreams
   private readonly config: OwpPluginConfig
   private readonly sessionId: string
+  private readonly hostVersion: string
   private readonly pending = new Map<string, PendingRequest>()
   private stdoutBuffer = Buffer.alloc(0)
   private sequence = 0
@@ -70,25 +72,31 @@ export class BridgeClient {
     config: OwpPluginConfig,
     child: ChildProcessWithoutNullStreams,
     sessionId: string,
+    hostVersion: string,
   ) {
     this.config = config
     this.child = child
     this.sessionId = sessionId
+    this.hostVersion = hostVersion
   }
 
-  static async start(config: OwpPluginConfig): Promise<BridgeClient> {
+  static async start(
+    config: OwpPluginConfig,
+    hostVersion: string | undefined = detectHostVersion(),
+  ): Promise<BridgeClient> {
+    const detected = hostVersion ?? 'unknown'
     const child = spawn(config.bridgeCommand, [...config.bridgeArgs], {
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: false,
       env: { ...process.env },
     })
     const sessionId = `dsh-${randomUUID()}`
-    const client = new BridgeClient(config, child, sessionId)
+    const client = new BridgeClient(config, child, sessionId, detected)
     client.attach()
     try {
       const response = await client.call('hello', {
         host: 'deepseek-harness',
-        host_version: EXPECTED.hostVersion,
+        host_version: detected,
         adapter_version: EXPECTED.adapterVersion,
         bridge_protocol: '0.1',
       })
@@ -160,14 +168,14 @@ export class BridgeClient {
       payload.status !== 'ready' ||
       payload.bridge_version !== EXPECTED.bridgeVersion ||
       payload.openworkproof_version !== EXPECTED.openworkproofVersion ||
-      payload.host_version !== EXPECTED.hostVersion
+      payload.host_version !== this.hostVersion
     ) {
       throw new Error('OWP_BRIDGE_VERSION_MISMATCH')
     }
     return {
       bridgeVersion: EXPECTED.bridgeVersion,
       openworkproofVersion: EXPECTED.openworkproofVersion,
-      hostVersion: EXPECTED.hostVersion,
+      hostVersion: this.hostVersion,
     }
   }
 
