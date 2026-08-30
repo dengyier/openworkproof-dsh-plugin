@@ -72,7 +72,9 @@ or mismatched decision state fails closed.
 
 ### npm package
 
-After the public npm package is available, install the exact release:
+The public package is available on
+[npm](https://www.npmjs.com/package/@openworkproof/dsh-plugin/v/0.1.0). Install
+the exact release:
 
 ```bash
 dsh plugin --profile owp-preview add @openworkproof/dsh-plugin@0.1.0

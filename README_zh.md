@@ -55,7 +55,8 @@ Enforce 必须显式启用。它阻断已知原生修改面 `write`、`edit`、`
 
 ### npm 包
 
-公开 npm 包可用后，可安装精确版本：
+公开包已发布至
+[npm](https://www.npmjs.com/package/@openworkproof/dsh-plugin/v/0.1.0)，可安装精确版本：
 
 ```bash
 dsh plugin --profile owp-preview add @openworkproof/dsh-plugin@0.1.0
