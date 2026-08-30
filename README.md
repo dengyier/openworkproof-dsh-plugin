@@ -7,15 +7,21 @@ acceptance to DeepSeek Harness code changes.
 
 ## Current status
 
-This repository is an external-release candidate that has not been published:
+This is a community plugin discovered through the official DeepSeek Harness
+`dsh-plugin` GitHub topic. It is maintained independently and is not an official
+DeepSeek product or endorsement.
 
 ```text
-plugin: 0.1.0, not published to npm
+plugin: 0.1.0
 DeepSeek Harness: exactly 0.1.1-rc.2
-OpenWorkProof Core: local 1.4.0 candidate
+OpenWorkProof Core: 1.4.0 public release
 customer_adoption: not_evidenced
 deepseek_endorsement: not_evidenced
 ```
+
+The tested protocol dependency is OpenWorkProof Core `1.4.0`. The release
+evidence proves the packaged integration behavior described below; it does not
+prove production use, customer adoption, or DeepSeek endorsement.
 
 A local preflight installs the exact plugin tarball and OpenWorkProof wheel into
 fresh environments. It drives real Harness tool calls, an external Verifier,
@@ -62,9 +68,34 @@ exposes only two consequential tools:
 Async authorization is followed by a monotonic final guard. Missing, replayed,
 or mismatched decision state fails closed.
 
-## Install the local candidate
+## Install
 
-The package is not yet on npm. Build and install the exact tarball:
+### npm package
+
+After the public npm package is available, install the exact release:
+
+```bash
+dsh plugin --profile owp-preview add @openworkproof/dsh-plugin@0.1.0
+dsh --profile owp-preview --dump-config
+```
+
+### GitHub source
+
+The tagged source can also be installed directly:
+
+```bash
+dsh plugin --profile owp-preview add \
+  github:dengyier/openworkproof-dsh-plugin#v0.1.0
+```
+
+This path builds TypeScript through the package `prepare` script. With pnpm 10
+or later, the profile may require an explicit `allowBuilds` entry for
+`@openworkproof/dsh-plugin`. Prefer the prebuilt npm package when that policy
+cannot be changed.
+
+### Local release tarball
+
+To reproduce or inspect the package before installation:
 
 ```bash
 pnpm install --frozen-lockfile
@@ -164,6 +195,7 @@ delivery evidence before deleting it.
 
 ## Compatibility and limitations
 
+- this is a community plugin, not an official DeepSeek distribution;
 - exact tested host: DeepSeek Harness `0.1.1-rc.2`;
 - V0.1 supports one repository and serial `owp_apply_patch` / `owp_run_tests`;
 - Audit cannot prove side effects outside the observed tool pipeline;

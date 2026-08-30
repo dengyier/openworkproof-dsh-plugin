@@ -3,9 +3,13 @@
   "version": "0.1.0",
   "description": "Verifiable authorization, execution evidence, and offline delivery verification for DeepSeek Harness",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/dengyier/OpenWorkProof#deepseek-harness",
+  "homepage": "https://github.com/dengyier/openworkproof-dsh-plugin#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dengyier/openworkproof-dsh-plugin.git"
+  },
   "bugs": {
-    "url": "https://github.com/dengyier/OpenWorkProof/issues"
+    "url": "https://github.com/dengyier/openworkproof-dsh-plugin/issues"
   },
   "keywords": [
     "dsh-plugin",
@@ -33,6 +37,7 @@
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepare": "pnpm build",
     "prepack": "pnpm build"
   },
   "dsh": {

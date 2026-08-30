@@ -6,15 +6,19 @@
 
 ## 当前状态
 
-本仓库目前是尚未公开发布的外部发行候选：
+这是通过 DeepSeek Harness 官方约定的 GitHub Topic `dsh-plugin` 被发现的社区插件，由
+OpenWorkProof 社区独立维护，不属于 DeepSeek 官方产品，也不代表官方背书。
 
 ```text
-插件: 0.1.0，尚未发布 npm
+插件: 0.1.0
 DeepSeek Harness: 精确锁定 0.1.1-rc.2
-OpenWorkProof Core: 本地 1.4.0 候选
+OpenWorkProof Core: 1.4.0 公开发行版
 customer_adoption: not_evidenced
 deepseek_endorsement: not_evidenced
 ```
+
+当前精确验证的协议依赖是 OpenWorkProof Core `1.4.0`。发布证据只证明下述打包集成行为，
+不证明生产使用、客户采用或 DeepSeek 官方背书。
 
 本地预检会把精确插件 tarball 和 OpenWorkProof wheel 安装到全新环境，驱动真实 Harness
 工具调用、外部 Verifier、宿主重启、组合交付离线复核和篡改拒绝，并生成绑定两个产物与
@@ -47,9 +51,33 @@ Enforce 必须显式启用。它阻断已知原生修改面 `write`、`edit`、`
 
 异步授权之后还有单调最终 guard。令牌缺失、过期、错配或重放都会 fail closed。
 
-## 安装本地候选
+## 安装
 
-当前尚未发布 npm，请构建并安装精确 tarball：
+### npm 包
+
+公开 npm 包可用后，可安装精确版本：
+
+```bash
+dsh plugin --profile owp-preview add @openworkproof/dsh-plugin@0.1.0
+dsh --profile owp-preview --dump-config
+```
+
+### GitHub 源码
+
+也可以直接安装带版本标签的源码：
+
+```bash
+dsh plugin --profile owp-preview add \
+  github:dengyier/openworkproof-dsh-plugin#v0.1.0
+```
+
+这种方式会通过包内 `prepare` 脚本编译 TypeScript。pnpm 10 及以上版本可能要求在 profile
+中为 `@openworkproof/dsh-plugin` 显式配置 `allowBuilds`；若组织策略不允许，应优先使用已
+预编译的 npm 包。
+
+### 本地发布 tarball
+
+若要在安装前复现或检查发布包：
 
 ```bash
 pnpm install --frozen-lockfile
@@ -136,6 +164,7 @@ dsh plugin --profile owp-preview remove @openworkproof/dsh-plugin
 
 ## 兼容性与限制
 
+- 本项目是社区插件，不是 DeepSeek 官方发行物；
 - 精确验证版本为 DeepSeek Harness `0.1.1-rc.2`；
 - V0.1 只支持单仓库、串行 `owp_apply_patch` / `owp_run_tests`；
 - Audit 不能证明工具管线之外的副作用；
