@@ -125,7 +125,8 @@ workflow remain integration responsibilities in this V0.1 candidate.
 ## Five-minute release preflight
 
 ```bash
-node scripts/live-preflight.mjs \
+OWP_CORE_ROOT=/absolute/path/to/OpenWorkProof-at-v1.4.0 \
+  node scripts/live-preflight.mjs \
   dist/openworkproof-dsh-plugin-0.1.0.tgz \
   /absolute/path/openworkproof-1.4.0-py3-none-any.whl \
   dist/preflight-manifest.json
@@ -134,8 +135,10 @@ node scripts/live-preflight.mjs \
 The preflight installs both packed artifacts into temporary clean environments,
 checks the effective profile, exercises real Harness actions and an external
 Verifier across process restarts, verifies the composed delivery in a second
-process, rejects a tampered package, and writes a revision-bound manifest. The
-temporary profile is removed on exit. No package is published and no remote
+process, rejects a tampered package, and writes a revision-bound manifest.
+`OWP_CORE_ROOT` must name the exact Core source checkout that supplies the live
+fixture and its isolated `.venv`; the script does not guess a local worktree.
+The temporary profile is removed on exit. No package is published and no remote
 service is contacted.
 
 ## User commands

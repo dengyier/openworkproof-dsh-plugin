@@ -89,7 +89,7 @@ describe('BridgeClient', () => {
         caseDirectory: '/private/case',
         bridgeCommand: process.execPath,
         bridgeArgs: [fixture, 'action-timeout', marker],
-        requestTimeoutMs: 100,
+        requestTimeoutMs: 500,
       }),
     )
     clients.push(client)

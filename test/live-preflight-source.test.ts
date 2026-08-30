@@ -30,6 +30,14 @@ describe('packed live preflight', () => {
     expect(source).toContain("['-m', 'pip', 'install', coreArtifact]")
     expect(source).toContain('written preflight manifest did not verify')
     expect(source).toContain('drop-first-action-response.mjs')
+    expect(source).toContain('OWP_CORE_ROOT is required')
+    expect(source).not.toContain('/Users/molin')
+
+    const bridgeTest = await readFile(
+      new URL('./real-bridge.test.ts', import.meta.url),
+      'utf8',
+    )
+    expect(bridgeTest).not.toContain('/Users/molin')
   })
 
   it('covers every native mutator and the observation failure injection', async () => {
@@ -82,5 +90,24 @@ describe('packed live preflight', () => {
         encoding: 'utf8',
       }),
     ).toThrow(/packed OpenWorkProof wheel is required/)
+  })
+
+  it('requires an explicit Core source checkout for live fixtures', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'owp-preflight-core-root-'))
+    const pluginArtifact = join(directory, 'plugin.tgz')
+    const coreArtifact = join(directory, 'core.whl')
+    writeFileSync(pluginArtifact, '')
+    writeFileSync(coreArtifact, '')
+
+    expect(() =>
+      execFileSync(
+        'node',
+        ['scripts/live-preflight.mjs', pluginArtifact, coreArtifact],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, OWP_CORE_ROOT: '' },
+        },
+      ),
+    ).toThrow(/OWP_CORE_ROOT is required/)
   })
 })

@@ -106,7 +106,8 @@ case 目录不得包含 Manager、Verifier 或 Acceptor 私钥。通用 case 初
 ## 五分钟发布物预检
 
 ```bash
-node scripts/live-preflight.mjs \
+OWP_CORE_ROOT=/absolute/path/to/OpenWorkProof-at-v1.4.0 \
+  node scripts/live-preflight.mjs \
   dist/openworkproof-dsh-plugin-0.1.0.tgz \
   /absolute/path/openworkproof-1.4.0-py3-none-any.whl \
   dist/preflight-manifest.json
@@ -114,7 +115,8 @@ node scripts/live-preflight.mjs \
 
 脚本把两个打包产物安装进临时全新环境，检查实际 profile，跨进程重启驱动真实 Harness
 动作与外部 Verifier，在第二个进程验证组合交付并拒绝篡改，最后写入绑定 revision 的
-清单。退出时删除临时 profile；不会发布包，也不访问远端服务。
+清单。`OWP_CORE_ROOT` 必须指向提供 live fixture 与隔离 `.venv` 的精确 Core 源码 checkout，
+脚本不会猜测本机 worktree。退出时删除临时 profile；不会发布包，也不访问远端服务。
 
 ## 用户命令
 

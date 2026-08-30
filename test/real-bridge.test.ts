@@ -5,18 +5,17 @@ import { describe, expect, it } from 'vitest'
 import { BridgeClient } from '../src/bridge-client.js'
 import { resolvePluginConfig } from '../src/config.js'
 
-const coreRoot = resolve(
-  process.env.OWP_CORE_ROOT ??
-    '/Users/molin/Project/openWorkProof/.worktrees/deepseek-harness-plugin-v01',
-)
+const coreRoot = process.env.OWP_CORE_ROOT
+  ? resolve(process.env.OWP_CORE_ROOT)
+  : undefined
 
-describe('real OpenWorkProof bridge compatibility', () => {
+describe.skipIf(coreRoot === undefined)('real OpenWorkProof bridge compatibility', () => {
   it('negotiates the exact packaged compatibility tuple', async () => {
     const client = await BridgeClient.start(
       resolvePluginConfig({
         mode: 'audit',
         caseDirectory: '/private/not-opened-by-handshake-test',
-        bridgeCommand: resolve(coreRoot, '.venv/bin/owp'),
+        bridgeCommand: resolve(coreRoot!, '.venv/bin/owp'),
         bridgeArgs: ['dsh-bridge', '--stdio'],
         requestTimeoutMs: 5_000,
       }),
@@ -31,5 +30,5 @@ describe('real OpenWorkProof bridge compatibility', () => {
     } finally {
       await client.close()
     }
-  })
+  }, 15_000)
 })

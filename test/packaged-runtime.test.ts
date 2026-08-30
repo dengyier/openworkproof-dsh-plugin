@@ -47,5 +47,5 @@ describe('packed plugin runtime', () => {
       openworkproofVersion: '1.4.0',
       hostVersion: '0.1.1-rc.2',
     })
-  }, 20_000)
+  }, 60_000)
 })

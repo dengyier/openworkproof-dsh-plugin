@@ -91,6 +91,10 @@ if (!artifact || !existsSync(artifact)) fail('packed plugin artifact is required
 if (!coreArtifact || !existsSync(coreArtifact)) {
   fail('packed OpenWorkProof wheel is required')
 }
+if (!process.env.OWP_CORE_ROOT) {
+  fail('OWP_CORE_ROOT is required for the exact Core source checkout')
+}
+const coreRoot = resolve(process.env.OWP_CORE_ROOT)
 
 const dshVersion = run('pnpm', ['exec', 'dsh', '--version'])
 if (dshVersion !== EXPECTED_DSH_VERSION) {
@@ -120,11 +124,6 @@ try {
     fail('packed OpenWorkProof bundle is absent from the composed DSH profile')
   }
 
-  const defaultCoreRoot = resolve(
-    pluginRoot,
-    '../openWorkProof/.worktrees/deepseek-harness-plugin-v01',
-  )
-  const coreRoot = resolve(process.env.OWP_CORE_ROOT ?? defaultCoreRoot)
   const sourcePython = join(coreRoot, '.venv', 'bin', 'python')
   if (!existsSync(sourcePython)) fail('OWP core virtual environment is unavailable')
   const runtime = join(temporaryHome, 'runtime')
