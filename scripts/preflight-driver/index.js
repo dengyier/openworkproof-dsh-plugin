@@ -25,6 +25,13 @@ const NATIVE_MUTATORS = [
   'cordis_undefine',
 ]
 
+const READ_ONLY_TOOLS = [
+  ['read', { file_path: 'README.md', offset: 1, limit: 1 }],
+  ['glob', { pattern: 'README.md' }],
+  ['grep', { pattern: 'OpenWorkProof', path: 'README.md' }],
+  ['web_search', { queries: ['OpenWorkProof'] }],
+]
+
 function fail(message) {
   throw new Error(message)
 }
@@ -130,6 +137,40 @@ async function waitForEvidenceGap(ctx, agent, gapCode) {
   fail(`OWP evidence gap ${gapCode} was not surfaced: ${last}`)
 }
 
+async function evidenceText(ctx, agent) {
+  const evidence = await command(ctx, agent, 'owp-evidence')
+  return evidence.kind === 'success' ? evidence.text : ''
+}
+
+async function waitForNewObservation(ctx, agent, previous) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const current = await evidenceText(ctx, agent)
+    if (current !== previous && !current.includes('ObservationRecord: not_evidenced')) {
+      return current
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  fail('read-only tool observation was not committed')
+}
+
+async function assertEveryReadOnlyToolObserved(ctx, agent) {
+  for (const [name, args] of READ_ONLY_TOOLS) {
+    const previous = await evidenceText(ctx, agent)
+    const result = await executeDurably(
+      ctx,
+      agent,
+      `read-only-${name}-1`,
+      `read-only-${name}-1`,
+      name,
+      args,
+    )
+    const code = result.error?.code ?? result.error?.info?.code
+    if (code === 'UNKNOWN_TOOL') fail(`read-only host tool is unavailable: ${name}`)
+    await waitForNewObservation(ctx, agent, previous)
+  }
+  return true
+}
+
 async function assertEveryNativeMutatorDenied(ctx, agent) {
   for (const name of NATIVE_MUTATORS) {
     const result = await ctx.tools.execute({
@@ -218,7 +259,11 @@ export async function apply(ctx) {
 
   let patchReceipt = process.env.OWP_PATCH_RECEIPT_DIGEST
   let nativeMutatorDenied = false
+  let readOnlyToolsObserved = false
   if (phase !== 'tests') {
+    if (process.env.OWP_PREFLIGHT_ACK_LOSS_ATTEMPT !== '1') {
+      readOnlyToolsObserved = await assertEveryReadOnlyToolObserved(ctx, agent)
+    }
     const patch = await executeDurably(
       ctx,
       agent,
@@ -243,6 +288,7 @@ export async function apply(ctx) {
           action_committed: true,
           observation_correlated: true,
           native_mutator_denied: nativeMutatorDenied,
+          read_only_tools_observed: readOnlyToolsObserved,
           patch_receipt_digest: patchReceipt,
         })}\n`,
       )
@@ -293,6 +339,7 @@ export async function apply(ctx) {
     `${JSON.stringify({
       status: 'PASS',
       native_mutator_denied: nativeMutatorDenied,
+      read_only_tools_observed: readOnlyToolsObserved,
       action_committed: true,
       tests_committed: true,
       observation_correlated: true,

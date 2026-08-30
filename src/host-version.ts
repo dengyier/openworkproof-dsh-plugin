@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 
@@ -37,7 +37,14 @@ function readDshPackageVersion(packagePath: string): string | undefined {
 export function detectHostVersion(): string | undefined {
   const bin = process.argv[1]
   if (typeof bin === 'string' && bin !== '') {
-    const binDirectory = dirname(resolve(bin))
+    let executable = resolve(bin)
+    try {
+      executable = realpathSync(executable)
+    } catch {
+      // Preserve the unresolved path for non-dsh entrypoints and let the
+      // package-resolution fallback below decide compatibility.
+    }
+    const binDirectory = dirname(executable)
     for (const candidate of [
       resolve(binDirectory, '..', 'package.json'),
       resolve(binDirectory, 'package.json'),

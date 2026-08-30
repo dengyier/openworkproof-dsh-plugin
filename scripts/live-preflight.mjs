@@ -350,7 +350,12 @@ try {
   )
   if (!existsSync(patchResultPath)) fail('real DSH host emitted no patch result')
   const patchResult = JSON.parse(readFileSync(patchResultPath, 'utf8'))
-  for (const field of ['native_mutator_denied', 'action_committed', 'observation_correlated']) {
+  for (const field of [
+    'native_mutator_denied',
+    'read_only_tools_observed',
+    'action_committed',
+    'observation_correlated',
+  ]) {
     if (patchResult[field] !== true) fail(`real DSH host check failed: ${field}`)
   }
   writeFileSync(patchDone, '')
@@ -406,6 +411,7 @@ try {
   }
   for (const field of [
     'native_mutator_denied',
+    'read_only_tools_observed',
     'action_committed',
     'tests_committed',
     'observation_correlated',
@@ -462,6 +468,7 @@ try {
       'packed_profile_loaded',
       'real_dsh_host_tool_call',
       'native_mutator_denied',
+      'read_only_host_tools_observed',
       'authorized_owp_action',
       'commit_ack_loss_recovered',
       'observation_commit_failed_closed',

@@ -55,6 +55,23 @@ describe('packed live preflight', () => {
     expect(driver).toContain('OBSERVATION_COMMIT_FAILED')
   })
 
+  it('executes the pinned host read-only tool surface before protected actions', async () => {
+    const driver = await readFile(
+      new URL('../scripts/preflight-driver/index.js', import.meta.url),
+      'utf8',
+    )
+    const source = await readFile(
+      new URL('../scripts/live-preflight.mjs', import.meta.url),
+      'utf8',
+    )
+
+    for (const tool of ['read', 'glob', 'grep', 'web_search']) {
+      expect(driver).toContain(`'${tool}'`)
+    }
+    expect(driver).toContain('read_only_tools_observed')
+    expect(source).toContain("'read_only_tools_observed'")
+  })
+
   it('requires an exact OpenWorkProof wheel beside the plugin tarball', () => {
     const directory = mkdtempSync(join(tmpdir(), 'owp-preflight-input-'))
     const pluginArtifact = join(directory, 'plugin.tgz')
