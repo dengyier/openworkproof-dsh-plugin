@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn, spawnSync } from 'node:child_process'
 
@@ -447,9 +447,9 @@ try {
       'local release preflight; not external reproduction, adoption, or DeepSeek endorsement',
     core_revision: run('git', ['rev-parse', 'HEAD'], { cwd: coreRoot }),
     plugin_revision: run('git', ['rev-parse', 'HEAD'], { cwd: pluginRoot }),
-    artifact,
+    artifact: basename(artifact),
     artifact_sha256: digest,
-    core_artifact: coreArtifact,
+    core_artifact: basename(coreArtifact),
     core_artifact_sha256: createHash('sha256')
       .update(readFileSync(coreArtifact))
       .digest('hex'),

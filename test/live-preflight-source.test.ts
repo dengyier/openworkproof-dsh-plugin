@@ -26,6 +26,8 @@ describe('packed live preflight', () => {
     expect(source).toContain('core_revision:')
     expect(source).toContain('plugin_revision:')
     expect(source).toContain('core_artifact_sha256:')
+    expect(source).toContain('artifact: basename(artifact)')
+    expect(source).toContain('core_artifact: basename(coreArtifact)')
     expect(source).toContain("['-m', 'venv'")
     expect(source).toContain("['-m', 'pip', 'install', coreArtifact]")
     expect(source).toContain('written preflight manifest did not verify')
